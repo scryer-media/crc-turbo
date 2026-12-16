@@ -641,10 +641,33 @@ jobs:
       - name: The oldest supported compiler
         run: cargo "+$MSRV" xtask codegen check --target "$TARGET"
 
+  # Android is its own `target_os`, so a gate that names only Linux leaves it
+  # out. Compile-only: nothing here runs on a device.
+  check-android:
+    name: check-${{ matrix.target }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [armv7-linux-androideabi, aarch64-linux-android]
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ matrix.target }}
+      - name: Check
+        run: cargo check --locked --all-targets --all-features --target ${{ matrix.target }}
+
   ci-complete:
     name: ci-complete
     if: always()
-    needs: [hygiene, fmt, clippy, docs, test, test-x86-linux, test-x86-windows, test-software, miri, no-std, wasm, wasm-test, fuzz, msrv, package, capi, codegen]
+    needs: [hygiene, fmt, clippy, docs, test, test-x86-linux, test-x86-windows, test-software, miri, no-std, wasm, wasm-test, fuzz, msrv, package, capi, codegen, check-android]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
