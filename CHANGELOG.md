@@ -336,6 +336,18 @@ own changelog up to the fork point continues below, unchanged.
   each block's bytes with one `TBL`, where crc-fast's loop compiles to a
   `REV64` and an `EXT`.
 
+### 32-bit ARM
+
+- On ARMv7 Linux and Android with the `std` feature, a tier is chosen at run
+  time from `AT_HWCAP` and `AT_HWCAP2`; upstream runs the tables there.
+  `arm-neon-pmull-crc` runs CRC-32/ISO-HDLC and CRC-32/ISCSI on three CRC32
+  instruction streams or four PMULL lanes by length, and every other
+  reflected or forward CRC-16, CRC-32 and CRC-64 on a PMULL fold.
+  `arm-neon-pmull` runs the fold for every width, and `arm-scalar-crc` runs
+  the CRC32 instructions for the two CRC-32 variants. A CPU with none of
+  these keeps the tables. The kernels are whole routines in assembly and
+  build in ARM and Thumb-2 mode.
+
 ### Tier selection
 
 - The `CRC_TURBO_TIER` environment variable (exported as `TIER_ENV`, `std`
@@ -490,6 +502,27 @@ own changelog up to the fork point continues below, unchanged.
   panicked.
 - `Digest::combine` wraps the byte count instead of overflowing, and the
   public table generators assert their width.
+
+## 1.13.0 - 2026-12-16
+
+32-bit ARM gains accelerated tiers. Every other target is unchanged.
+
+### Added
+
+- On ARMv7 Linux and Android with the `std` feature, the tier is chosen at
+  run time from `AT_HWCAP` and `AT_HWCAP2`:
+  - `arm-neon-pmull-crc` (NEON, PMULL and CRC32): CRC-32/ISO-HDLC and
+    CRC-32/ISCSI run three CRC32 instruction streams or four PMULL lanes by
+    length; every other reflected or forward CRC-16, CRC-32 and CRC-64 runs
+    a PMULL fold.
+  - `arm-neon-pmull` (NEON and PMULL): the PMULL fold for every width.
+  - `arm-scalar-crc` (CRC32 only): the CRC32 instructions for CRC-32/ISO-HDLC
+    and CRC-32/ISCSI, the tables for the rest.
+  A CPU with none of these, and a build without `std`, keep the tables.
+- `CRC_TURBO_TIER` accepts the three names above, and `arch-check` reports
+  them.
+- `checksum_combine` multiplies with PMULL on the two PMULL tiers.
+- The C library builds for 32-bit ARM.
 
 ## 1.12.0 - 2026-11-25
 

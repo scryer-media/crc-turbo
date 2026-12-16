@@ -13,7 +13,7 @@ is upstream's. The public Rust API is upstream's, so migrating is the
 dependency line plus `crc_fast::` → `crc_turbo::`:
 
 ```toml
-crc-turbo = "1.12"
+crc-turbo = "1.13"
 ```
 
 What differs is recorded in the `## Fork` section of the
@@ -166,7 +166,7 @@ under Node. The tests that spawn threads are skipped there.
 
 ## Usage
 
-Add `crc-turbo = "1.12"` to your `Cargo.toml` dependencies, which will enable every available optimization for
+Add `crc-turbo = "1.13"` to your `Cargo.toml` dependencies, which will enable every available optimization for
 the `stable` toolchain.
 
 ### Fast helper functions
