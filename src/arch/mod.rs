@@ -18,7 +18,51 @@ use crate::{
     structs::{Width16, Width32, Width64},
 };
 
+/// The directives that end a 32-bit arm kernel: the architecture and floating-point unit back to
+/// the target's own, so later assembly in the crate cannot use what the kernel enabled. The
+/// target features only choose the directive. A stable compiler sets none of them for arm, and
+/// then the closing unit is the narrowest, VFPv3 with 16 registers.
+#[cfg(all(target_arch = "arm", feature = "std"))]
+macro_rules! arm_kernel_end {
+    () => {
+        concat!(".arch armv7-a\n", arm_kernel_fpu!())
+    };
+}
+
+#[cfg(all(target_arch = "arm", feature = "std", target_feature = "neon"))]
+macro_rules! arm_kernel_fpu {
+    () => {
+        ".fpu neon"
+    };
+}
+
+#[cfg(all(
+    target_arch = "arm",
+    feature = "std",
+    not(target_feature = "neon"),
+    target_feature = "d32"
+))]
+macro_rules! arm_kernel_fpu {
+    () => {
+        ".fpu vfpv3"
+    };
+}
+
+#[cfg(all(
+    target_arch = "arm",
+    feature = "std",
+    not(target_feature = "neon"),
+    not(target_feature = "d32")
+))]
+macro_rules! arm_kernel_fpu {
+    () => {
+        ".fpu vfpv3-d16"
+    };
+}
+
 pub mod aarch64;
+#[cfg(all(target_arch = "arm", feature = "std"))]
+pub(crate) mod arm;
 pub(crate) mod clmul;
 pub mod software;
 pub(crate) mod sparse;
@@ -873,11 +917,27 @@ x86_tier!(
     iso_hdlc_checksum_avx2_vpclmulqdq
 );
 
+/// 32-bit arm: the kernels of the tier detection selected, in `arm`.
+///
+/// # Safety
+/// May use native CPU features
+#[inline(always)]
+#[cfg(all(target_arch = "arm", feature = "std"))]
+pub(crate) unsafe fn update(state: u64, bytes: &[u8], params: &CrcParams) -> u64 {
+    arm::update(
+        crate::feature_detection::get_arch_ops().get_tier(),
+        state,
+        bytes,
+        params,
+    )
+}
+
 #[inline(always)]
 #[cfg(all(
     not(target_arch = "x86"),
     not(target_arch = "x86_64"),
-    not(target_arch = "aarch64")
+    not(target_arch = "aarch64"),
+    not(all(target_arch = "arm", feature = "std"))
 ))]
 pub(crate) unsafe fn update(state: u64, bytes: &[u8], params: &CrcParams) -> u64 {
     crate::arch::software::update(state, bytes, params)

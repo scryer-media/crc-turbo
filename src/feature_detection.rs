@@ -10,7 +10,12 @@
 use spin::Once;
 #[cfg(all(
     feature = "std",
-    any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64")
+    any(
+        target_arch = "aarch64",
+        target_arch = "arm",
+        target_arch = "x86",
+        target_arch = "x86_64"
+    )
 ))]
 use std::sync::OnceLock;
 
@@ -26,7 +31,12 @@ use alloc::string::{String, ToString};
     test,
     all(
         feature = "std",
-        any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64")
+        any(
+            target_arch = "aarch64",
+            target_arch = "arm",
+            target_arch = "x86",
+            target_arch = "x86_64"
+        )
     )
 ))]
 use std::string::{String, ToString};
@@ -34,7 +44,12 @@ use std::string::{String, ToString};
 /// Global ArchOps instance cache - initialized once based on feature detection results
 #[cfg(all(
     feature = "std",
-    any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64")
+    any(
+        target_arch = "aarch64",
+        target_arch = "arm",
+        target_arch = "x86",
+        target_arch = "x86_64"
+    )
 ))]
 static ARCH_OPS_INSTANCE: OnceLock<ArchOpsInstance> = OnceLock::new();
 #[cfg(all(
@@ -60,6 +75,11 @@ pub enum PerformanceTier {
     // x86 tiers
     X86SsePclmulqdq,
 
+    // 32-bit arm tiers
+    ArmNeonPmullCrc,
+    ArmNeonPmull,
+    ArmCrc,
+
     // Fallback
     SoftwareTable,
 }
@@ -68,7 +88,7 @@ pub enum PerformanceTier {
 #[derive(Debug, Clone, Copy)]
 #[allow(dead_code)] // Some fields may not be read on all target architectures
 pub struct ArchCapabilities {
-    // AArch64 features
+    // AArch64 features, and 32-bit arm's, where `has_aes` is NEON with PMULL
     pub has_aes: bool, // provides PMULL support for CRC calculations (NEON is implicit)
     pub has_crc: bool, // provides native CRC32 instructions for fusion techniques
     pub has_sha3: bool, // requires 'aes', provides EOR3 for XOR3 operations
@@ -88,7 +108,12 @@ pub struct ArchCapabilities {
     test,
     all(
         feature = "alloc",
-        any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64")
+        any(
+            target_arch = "aarch64",
+            all(target_arch = "arm", feature = "std"),
+            target_arch = "x86",
+            target_arch = "x86_64"
+        )
     )
 ))]
 #[inline(always)]
@@ -101,6 +126,9 @@ fn tier_to_target_string(tier: PerformanceTier) -> String {
         PerformanceTier::X86_64Avx2Vpclmulqdq => "x86_64-avx2-vpclmulqdq".to_string(),
         PerformanceTier::X86_64SsePclmulqdq => "x86_64-sse-pclmulqdq".to_string(),
         PerformanceTier::X86SsePclmulqdq => "x86-sse-pclmulqdq".to_string(),
+        PerformanceTier::ArmNeonPmullCrc => "arm-neon-pmull-crc".to_string(),
+        PerformanceTier::ArmNeonPmull => "arm-neon-pmull".to_string(),
+        PerformanceTier::ArmCrc => "arm-scalar-crc".to_string(),
         PerformanceTier::SoftwareTable => "software-fallback-tables".to_string(),
     }
 }
@@ -109,11 +137,32 @@ fn tier_to_target_string(tier: PerformanceTier) -> String {
 ///
 /// # Safety
 /// Uses runtime feature detection which may access CPU-specific registers
-#[cfg(any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(
+    target_arch = "aarch64",
+    all(target_arch = "arm", feature = "std"),
+    target_arch = "x86",
+    target_arch = "x86_64"
+))]
 unsafe fn detect_arch_capabilities() -> ArchCapabilities {
     #[cfg(target_arch = "aarch64")]
     {
         detect_aarch64_features()
+    }
+
+    #[cfg(all(target_arch = "arm", feature = "std"))]
+    {
+        let (has_aes, has_crc) = crate::arch::arm::detect();
+        ArchCapabilities {
+            has_aes,
+            has_crc,
+            has_sha3: false,
+            has_sse41: false,
+            has_sse42: false,
+            has_pclmulqdq: false,
+            has_avx512vl: false,
+            has_vpclmulqdq: false,
+            has_avx2: false,
+        }
     }
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -121,7 +170,12 @@ unsafe fn detect_arch_capabilities() -> ArchCapabilities {
         detect_x86_features()
     }
 
-    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64")))]
+    #[cfg(not(any(
+        target_arch = "aarch64",
+        target_arch = "arm",
+        target_arch = "x86",
+        target_arch = "x86_64"
+    )))]
     {
         // Other architectures use software fallback
         ArchCapabilities {
@@ -296,13 +350,28 @@ pub(crate) fn select_performance_tier(capabilities: &ArchCapabilities) -> Perfor
         }
     }
 
+    #[cfg(all(target_arch = "arm", feature = "std"))]
+    {
+        match (capabilities.has_aes, capabilities.has_crc) {
+            (true, true) => return PerformanceTier::ArmNeonPmullCrc,
+            (true, false) => return PerformanceTier::ArmNeonPmull,
+            (false, true) => return PerformanceTier::ArmCrc,
+            (false, false) => {}
+        }
+    }
+
     // Fallback to software implementation
     PerformanceTier::SoftwareTable
 }
 
 /// Enum that holds the different ArchOps implementations for compile-time dispatch
 /// This avoids the need for trait objects while still providing factory-based selection
-#[cfg(any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(
+    target_arch = "aarch64",
+    all(target_arch = "arm", feature = "std"),
+    target_arch = "x86",
+    target_arch = "x86_64"
+))]
 #[derive(Debug, Clone, Copy)]
 pub enum ArchOpsInstance {
     #[cfg(target_arch = "aarch64")]
@@ -317,11 +386,25 @@ pub enum ArchOpsInstance {
     X86_64Avx512Vpclmulqdq(crate::arch::x86_64::avx512_vpclmulqdq::X86_64Avx512VpclmulqdqOps),
     #[cfg(target_arch = "x86_64")]
     X86_64Avx2Vpclmulqdq(crate::arch::x86_64::avx2_vpclmulqdq::X86_64Avx2VpclmulqdqOps),
+    /// 32-bit arm with NEON, PMULL and the CRC32 instructions; its kernels are in `arch::arm`
+    #[cfg(target_arch = "arm")]
+    ArmNeonPmullCrc,
+    /// 32-bit arm with NEON and PMULL
+    #[cfg(target_arch = "arm")]
+    ArmNeonPmull,
+    /// 32-bit arm with the CRC32 instructions alone
+    #[cfg(target_arch = "arm")]
+    ArmCrc,
     /// Software fallback - no ArchOps struct needed
     SoftwareFallback,
 }
 
-#[cfg(any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(
+    target_arch = "aarch64",
+    all(target_arch = "arm", feature = "std"),
+    target_arch = "x86",
+    target_arch = "x86_64"
+))]
 impl ArchOpsInstance {
     #[inline(always)]
     #[cfg_attr(not(feature = "alloc"), allow(dead_code))]
@@ -339,6 +422,12 @@ impl ArchOpsInstance {
             ArchOpsInstance::X86_64Avx512Vpclmulqdq(_) => PerformanceTier::X86_64Avx512Vpclmulqdq,
             #[cfg(target_arch = "x86_64")]
             ArchOpsInstance::X86_64Avx2Vpclmulqdq(_) => PerformanceTier::X86_64Avx2Vpclmulqdq,
+            #[cfg(target_arch = "arm")]
+            ArchOpsInstance::ArmNeonPmullCrc => PerformanceTier::ArmNeonPmullCrc,
+            #[cfg(target_arch = "arm")]
+            ArchOpsInstance::ArmNeonPmull => PerformanceTier::ArmNeonPmull,
+            #[cfg(target_arch = "arm")]
+            ArchOpsInstance::ArmCrc => PerformanceTier::ArmCrc,
             ArchOpsInstance::SoftwareFallback => PerformanceTier::SoftwareTable,
         }
     }
@@ -346,7 +435,12 @@ impl ArchOpsInstance {
     /// Get a human-readable target string describing the active configuration
     #[cfg(all(
         feature = "alloc",
-        any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64")
+        any(
+            target_arch = "aarch64",
+            all(target_arch = "arm", feature = "std"),
+            target_arch = "x86",
+            target_arch = "x86_64"
+        )
     ))]
     #[inline(always)]
     pub fn get_target_string(&self) -> String {
@@ -362,7 +456,12 @@ impl ArchOpsInstance {
 /// on it in place instead of first calling out to fetch it.
 #[cfg(all(
     feature = "std",
-    any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64")
+    any(
+        target_arch = "aarch64",
+        target_arch = "arm",
+        target_arch = "x86",
+        target_arch = "x86_64"
+    )
 ))]
 #[inline]
 pub fn get_arch_ops() -> &'static ArchOpsInstance {
@@ -383,7 +482,12 @@ pub fn get_arch_ops() -> &'static ArchOpsInstance {
 /// This function uses the cached feature detection results to select the optimal
 /// architecture-specific implementation at library initialization time, eliminating
 /// runtime feature detection overhead from hot paths.
-#[cfg(any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(
+    target_arch = "aarch64",
+    all(target_arch = "arm", feature = "std"),
+    target_arch = "x86",
+    target_arch = "x86_64"
+))]
 #[cold]
 fn create_arch_ops() -> ArchOpsInstance {
     let capabilities = unsafe { detect_arch_capabilities() };
@@ -425,7 +529,12 @@ pub(crate) fn ecore_generic_plan(tier: PerformanceTier, intel_ecore: bool) -> bo
 /// that names no tier, and detection decides as if the variable were unset.
 pub const TIER_ENV: &str = "CRC_TURBO_TIER";
 
-#[cfg(any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(
+    target_arch = "aarch64",
+    all(target_arch = "arm", feature = "std"),
+    target_arch = "x86",
+    target_arch = "x86_64"
+))]
 /// The tier a target string names, if any.
 fn tier_from_target(target: &str) -> Option<PerformanceTier> {
     Some(match target.trim() {
@@ -436,12 +545,20 @@ fn tier_from_target(target: &str) -> Option<PerformanceTier> {
         "x86_64-avx2-vpclmulqdq" => PerformanceTier::X86_64Avx2Vpclmulqdq,
         "x86_64-sse-pclmulqdq" => PerformanceTier::X86_64SsePclmulqdq,
         "x86-sse-pclmulqdq" => PerformanceTier::X86SsePclmulqdq,
+        "arm-neon-pmull-crc" => PerformanceTier::ArmNeonPmullCrc,
+        "arm-neon-pmull" => PerformanceTier::ArmNeonPmull,
+        "arm-scalar-crc" => PerformanceTier::ArmCrc,
         "software-fallback-tables" => PerformanceTier::SoftwareTable,
         _ => return None,
     })
 }
 
-#[cfg(any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(
+    target_arch = "aarch64",
+    all(target_arch = "arm", feature = "std"),
+    target_arch = "x86",
+    target_arch = "x86_64"
+))]
 /// Whether this build can run `tier` on a CPU with `capabilities`.
 fn tier_supported(tier: PerformanceTier, capabilities: &ArchCapabilities) -> bool {
     match tier {
@@ -462,11 +579,21 @@ fn tier_supported(tier: PerformanceTier, capabilities: &ArchCapabilities) -> boo
         PerformanceTier::X86_64SsePclmulqdq | PerformanceTier::X86SsePclmulqdq => {
             cfg!(any(target_arch = "x86", target_arch = "x86_64")) && capabilities.has_pclmulqdq
         }
+        PerformanceTier::ArmNeonPmullCrc => {
+            cfg!(target_arch = "arm") && capabilities.has_aes && capabilities.has_crc
+        }
+        PerformanceTier::ArmNeonPmull => cfg!(target_arch = "arm") && capabilities.has_aes,
+        PerformanceTier::ArmCrc => cfg!(target_arch = "arm") && capabilities.has_crc,
         PerformanceTier::SoftwareTable => true,
     }
 }
 
-#[cfg(any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(
+    target_arch = "aarch64",
+    all(target_arch = "arm", feature = "std"),
+    target_arch = "x86",
+    target_arch = "x86_64"
+))]
 /// The tier to run: the forced one when it names a tier this CPU can run, otherwise the one
 /// detection selects.
 fn choose_tier(capabilities: &ArchCapabilities, forced: Option<&str>) -> PerformanceTier {
@@ -477,7 +604,12 @@ fn choose_tier(capabilities: &ArchCapabilities, forced: Option<&str>) -> Perform
 }
 
 /// Helper function to create ArchOpsInstance from a performance tier
-#[cfg(any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(
+    target_arch = "aarch64",
+    all(target_arch = "arm", feature = "std"),
+    target_arch = "x86",
+    target_arch = "x86_64"
+))]
 fn create_arch_ops_from_tier(tier: PerformanceTier) -> ArchOpsInstance {
     match tier {
         #[cfg(target_arch = "aarch64")]
@@ -509,6 +641,12 @@ fn create_arch_ops_from_tier(tier: PerformanceTier) -> ArchOpsInstance {
         PerformanceTier::X86_64SsePclmulqdq | PerformanceTier::X86SsePclmulqdq => {
             create_x86_sse_pclmulqdq_ops()
         }
+        #[cfg(target_arch = "arm")]
+        PerformanceTier::ArmNeonPmullCrc => ArchOpsInstance::ArmNeonPmullCrc,
+        #[cfg(target_arch = "arm")]
+        PerformanceTier::ArmNeonPmull => ArchOpsInstance::ArmNeonPmull,
+        #[cfg(target_arch = "arm")]
+        PerformanceTier::ArmCrc => ArchOpsInstance::ArmCrc,
         PerformanceTier::SoftwareTable => {
             // Use software fallback
             ArchOpsInstance::SoftwareFallback
@@ -1431,7 +1569,12 @@ mod software_fallback_tests {
 
 #[cfg(all(
     test,
-    any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64")
+    any(
+        target_arch = "aarch64",
+        all(target_arch = "arm", feature = "std"),
+        target_arch = "x86",
+        target_arch = "x86_64"
+    )
 ))]
 mod forced_tier_tests {
     use super::*;
@@ -1458,6 +1601,9 @@ mod forced_tier_tests {
             PerformanceTier::X86_64Avx2Vpclmulqdq,
             PerformanceTier::X86_64SsePclmulqdq,
             PerformanceTier::X86SsePclmulqdq,
+            PerformanceTier::ArmNeonPmullCrc,
+            PerformanceTier::ArmNeonPmull,
+            PerformanceTier::ArmCrc,
             PerformanceTier::SoftwareTable,
         ] {
             assert_eq!(tier_from_target(&tier_to_target_string(tier)), Some(tier));
@@ -1569,6 +1715,50 @@ mod forced_tier_tests {
         assert_eq!(
             choose_tier(&sha3, Some("x86_64-sse-pclmulqdq")),
             PerformanceTier::AArch64AesSha3
+        );
+    }
+
+    /// Each 32-bit arm CPU shape picks its best tier, can be pinned to any tier below it, and
+    /// ignores a pin to a tier it lacks.
+    #[test]
+    #[cfg(target_arch = "arm")]
+    fn forcing_selects_any_tier_the_arm_cpu_has() {
+        let both = ArchCapabilities {
+            has_aes: true,
+            has_crc: true,
+            ..NONE
+        };
+        let pmull = ArchCapabilities {
+            has_crc: false,
+            ..both
+        };
+        let crc = ArchCapabilities {
+            has_aes: false,
+            ..both
+        };
+        assert_eq!(choose_tier(&both, None), PerformanceTier::ArmNeonPmullCrc);
+        assert_eq!(choose_tier(&pmull, None), PerformanceTier::ArmNeonPmull);
+        assert_eq!(choose_tier(&crc, None), PerformanceTier::ArmCrc);
+        assert_eq!(choose_tier(&NONE, None), PerformanceTier::SoftwareTable);
+
+        for tier in [
+            PerformanceTier::ArmNeonPmull,
+            PerformanceTier::ArmCrc,
+            PerformanceTier::SoftwareTable,
+        ] {
+            assert_eq!(choose_tier(&both, Some(&tier_to_target_string(tier))), tier);
+        }
+        assert_eq!(
+            choose_tier(&pmull, Some("arm-scalar-crc")),
+            PerformanceTier::ArmNeonPmull
+        );
+        assert_eq!(
+            choose_tier(&crc, Some("arm-neon-pmull")),
+            PerformanceTier::ArmCrc
+        );
+        assert_eq!(
+            choose_tier(&both, Some("aarch64-neon-pmull")),
+            PerformanceTier::ArmNeonPmullCrc
         );
     }
 }

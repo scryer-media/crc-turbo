@@ -1,10 +1,14 @@
 //! Powers of `x` modulo a CRC-32 polynomial, worked out at compile time: the fold keys and
 //! shift multipliers of the fusion kernels, so that none of them is a pasted literal.
 
-#![cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+#![cfg(any(
+    target_arch = "aarch64",
+    target_arch = "x86_64",
+    all(target_arch = "arm", feature = "std")
+))]
 
 use crate::crc32::consts::CRC32_ISCSI;
-#[cfg(target_arch = "aarch64")]
+#[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
 use crate::crc32::consts::CRC32_ISO_HDLC;
 
 /// `a * x mod P`, in the reflected order where `x^0` is the top bit, `poly` reflected.
@@ -58,7 +62,7 @@ pub(crate) const fn iscsi_fold_keys(distance: usize) -> [u64; 2] {
 }
 
 /// [`fold_keys`] for CRC-32/ISO-HDLC.
-#[cfg(target_arch = "aarch64")]
+#[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
 pub(crate) const fn iso_hdlc_fold_keys(distance: usize) -> [u64; 2] {
     fold_keys(distance, (CRC32_ISO_HDLC.poly as u32).reverse_bits())
 }

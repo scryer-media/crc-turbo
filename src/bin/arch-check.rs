@@ -19,6 +19,9 @@ fn main() {
     #[cfg(any(target_arch = "x86_64", target_arch = "x86"))]
     x86_features();
 
+    #[cfg(target_arch = "arm")]
+    arm_features();
+
     print_targets();
 
     print_cpu_info();
@@ -95,6 +98,38 @@ fn x86_features() {
         println!("  {checkmark} AVX512VL\n",);
     } else {
         println!("  x AVX512VL\n");
+    }
+}
+
+#[cfg(target_arch = "arm")]
+fn arm_features() {
+    let checkmark: char = '✓';
+
+    println!("[ARM] Checking for features...");
+
+    // HWCAP bit 12, and HWCAP2 bits 1 and 4, from the kernel's auxiliary vector
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let (hwcap, hwcap2) = {
+        use std::ffi::c_ulong;
+        extern "C" {
+            fn getauxval(kind: c_ulong) -> c_ulong;
+        }
+        unsafe { (getauxval(16), getauxval(26)) }
+    };
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    let (hwcap, hwcap2) = (0, 0);
+
+    for (name, present, last) in [
+        ("NEON", hwcap & (1 << 12) != 0, false),
+        ("PMULL", hwcap2 & (1 << 1) != 0, false),
+        ("CRC32", hwcap2 & (1 << 4) != 0, true),
+    ] {
+        let end = if last { "\n" } else { "" };
+        if present {
+            println!("  {checkmark} {name}{end}");
+        } else {
+            println!("  x {name}{end}");
+        }
     }
 }
 

@@ -422,7 +422,12 @@ macro_rules! const_kernel {
 /// Taken from Andres J Ruiz Torres's crc-fast pull request 67.
 #[allow(non_snake_case)]
 #[cfg_attr(
-    any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"),
+    any(
+        target_arch = "x86",
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        all(target_arch = "arm", feature = "std")
+    ),
     allow(dead_code)
 )]
 pub(crate) mod calc {

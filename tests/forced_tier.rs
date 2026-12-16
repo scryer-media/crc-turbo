@@ -10,6 +10,9 @@ mod common;
 const TIERS: &[&str] = &[
     "aarch64-neon-pmull-sha3",
     "aarch64-neon-pmull",
+    "arm-neon-pmull-crc",
+    "arm-neon-pmull",
+    "arm-scalar-crc",
     "x86_64-avx512-vpclmulqdq",
     "x86_64-avx512-pclmulqdq",
     "x86_64-avx2-vpclmulqdq",
@@ -73,6 +76,16 @@ fn forcing_a_tier_selects_it_when_the_cpu_has_it_and_is_ignored_otherwise() {
         &[
             "aarch64-neon-pmull-sha3",
             "aarch64-neon-pmull",
+            "software-fallback-tables",
+        ],
+        &[
+            "arm-neon-pmull-crc",
+            "arm-neon-pmull",
+            "software-fallback-tables",
+        ],
+        &[
+            "arm-neon-pmull-crc",
+            "arm-scalar-crc",
             "software-fallback-tables",
         ],
         &[
