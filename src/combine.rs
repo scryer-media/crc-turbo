@@ -651,6 +651,30 @@ mod tests {
     }
 
     #[test]
+    fn clmul_multiply_matches_the_portable_one() {
+        let Some(clmul) = Clmul::detect() else {
+            return;
+        };
+        let mut stream = Stream(0x2545_f491_4f6c_dd1d);
+        for config in TEST_ALL_CONFIGS {
+            let field = Field::new(config.get_params().poly, config.get_params().width);
+            let m = mask(field.width);
+            let edges = [0, 1, 2, m, m >> 1, m ^ (m >> 1), field.poly];
+            let randoms: Vec<u64> = (0..64).map(|_| stream.next() & m).collect();
+            for &a in edges.iter().chain(&randoms) {
+                for &b in edges.iter().chain(&randoms[..8]) {
+                    assert_eq!(
+                        clmul.mul_mod(a, b, field.poly, field.mu, field.width),
+                        mul_mod_portable(a, b, field.poly, field.width),
+                        "{} {a:#x} * {b:#x}",
+                        config.get_name()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn every_built_in_algorithm_takes_the_table() {
         for config in TEST_ALL_CONFIGS {
             let params = config.get_params();

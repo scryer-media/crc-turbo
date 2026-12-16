@@ -223,7 +223,12 @@ use digest::InvalidBufferSize;
 
 #[cfg(all(
     feature = "alloc",
-    any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")
+    any(
+        target_arch = "x86",
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        all(target_arch = "arm", feature = "std")
+    )
 ))]
 use crate::feature_detection::get_arch_ops;
 #[cfg(feature = "std")]
@@ -364,7 +369,12 @@ impl CrcKeysStorage {
 
     /// The first 23 keys, borrowed: what the fold kernels read.
     #[cfg_attr(
-        not(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")),
+        not(any(
+            target_arch = "x86",
+            target_arch = "x86_64",
+            target_arch = "aarch64",
+            all(target_arch = "arm", feature = "std")
+        )),
         allow(dead_code)
     )]
     #[inline(always)]
@@ -467,9 +477,19 @@ pub struct CrcParams {
 /// else the algorithm's own software calculator, which links its table alone.
 macro_rules! calculator {
     ($alg:ident) => {{
-        #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+        #[cfg(any(
+            target_arch = "x86",
+            target_arch = "x86_64",
+            target_arch = "aarch64",
+            all(target_arch = "arm", feature = "std")
+        ))]
         let calculator = Calculator::calculate as CalculatorFn;
-        #[cfg(not(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")))]
+        #[cfg(not(any(
+            target_arch = "x86",
+            target_arch = "x86_64",
+            target_arch = "aarch64",
+            all(target_arch = "arm", feature = "std")
+        )))]
         let calculator = crate::arch::software::calc::$alg as CalculatorFn;
         calculator
     }};
@@ -501,9 +521,19 @@ macro_rules! calculate {
         calculate!($alg, $state, $data, page_safe!($params))
     };
     ($alg:ident, $state:expr, $data:expr, $params:expr $(,)?) => {{
-        #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+        #[cfg(any(
+            target_arch = "x86",
+            target_arch = "x86_64",
+            target_arch = "aarch64",
+            all(target_arch = "arm", feature = "std")
+        ))]
         let crc = Calculator::calculate($state, $data, $params);
-        #[cfg(not(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")))]
+        #[cfg(not(any(
+            target_arch = "x86",
+            target_arch = "x86_64",
+            target_arch = "aarch64",
+            all(target_arch = "arm", feature = "std")
+        )))]
         let crc = crate::arch::software::calc::$alg($state, $data, $params);
         crc
     }};
@@ -1436,7 +1466,12 @@ pub fn checksum_zeros_with_params(params: CrcParams, len: u64) -> u64 {
 /// ```
 #[cfg(all(
     feature = "alloc",
-    any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64")
+    any(
+        target_arch = "aarch64",
+        all(target_arch = "arm", feature = "std"),
+        target_arch = "x86",
+        target_arch = "x86_64"
+    )
 ))]
 pub fn get_calculator_target(_algorithm: CrcAlgorithm) -> String {
     let arch_ops = get_arch_ops();
@@ -1543,7 +1578,12 @@ pub fn crc64_nvme(data: &[u8]) -> u64 {
 /// Fallback version of get_calculator_target for unsupported architectures
 #[cfg(all(
     feature = "alloc",
-    not(any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64"))
+    not(any(
+        target_arch = "aarch64",
+        all(target_arch = "arm", feature = "std"),
+        target_arch = "x86",
+        target_arch = "x86_64"
+    ))
 ))]
 pub fn get_calculator_target(_algorithm: CrcAlgorithm) -> String {
     extern crate alloc;
@@ -1906,7 +1946,7 @@ mod lib {
         assert!(!target.is_empty());
 
         // Should follow the expected format with valid architecture prefixes
-        let valid_prefixes = ["aarch64-", "x86_64-", "x86-", "software-"];
+        let valid_prefixes = ["aarch64-", "arm-", "x86_64-", "x86-", "software-"];
         assert!(
             valid_prefixes
                 .iter()

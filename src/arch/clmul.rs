@@ -10,14 +10,26 @@
 /// detection has selected a tier with the instruction for. On other architectures the type is
 /// uninhabited and `detect` is always `None`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[cfg(any(
+    target_arch = "x86_64",
+    target_arch = "aarch64",
+    all(target_arch = "arm", feature = "std")
+))]
 pub(crate) struct Clmul(());
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(not(any(
+    target_arch = "x86_64",
+    target_arch = "aarch64",
+    all(target_arch = "arm", feature = "std")
+)))]
 pub(crate) enum Clmul {}
 
-#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(not(any(
+    target_arch = "x86_64",
+    target_arch = "aarch64",
+    all(target_arch = "arm", feature = "std")
+)))]
 impl Clmul {
     #[inline]
     pub(crate) fn detect() -> Option<Self> {
@@ -30,7 +42,11 @@ impl Clmul {
     }
 }
 
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[cfg(any(
+    target_arch = "x86_64",
+    target_arch = "aarch64",
+    all(target_arch = "arm", feature = "std")
+))]
 impl Clmul {
     /// `Some` when the selected tier has the instruction.
     ///
@@ -44,6 +60,9 @@ impl Clmul {
 
         match get_arch_ops().get_tier() {
             PerformanceTier::SoftwareTable => None,
+            // the arm tier with the CRC32 instructions alone has no PMULL
+            #[cfg(target_arch = "arm")]
+            PerformanceTier::ArmCrc => None,
             _ => Some(Self(())),
         }
     }
@@ -54,7 +73,15 @@ impl Clmul {
     pub(crate) fn mul_mod(self, a: u64, b: u64, poly: u64, mu: u64, width: u8) -> u64 {
         // SAFETY: `self` exists only when the tier selected after detection has the instruction
         // `mul_mod_clmul` is compiled for.
-        unsafe { mul_mod_clmul(a, b, poly, mu, width) }
+        #[cfg(not(target_arch = "arm"))]
+        unsafe {
+            mul_mod_clmul(a, b, poly, mu, width)
+        }
+        // SAFETY: as above; every arm tier `detect` admits has NEON and PMULL.
+        #[cfg(target_arch = "arm")]
+        unsafe {
+            mul_mod_arm(a, b, poly, mu, u32::from(width))
+        }
     }
 }
 
@@ -112,4 +139,52 @@ unsafe fn mul_mod_clmul(a: u64, b: u64, poly: u64, mu: u64, width: u8) -> u64 {
     let quotient = (clmul(upper, mu) >> width) as u64 ^ upper;
 
     lower ^ (clmul(quotient, poly) as u64 & mask)
+}
+
+/// [`mul_mod_clmul`] for 32-bit arm, the three PMULL products and their shifts in one kernel.
+/// A shift of a 64-bit lane by `-width` is a right shift, and by `-64` clears it, so one sequence
+/// serves every width.
+///
+/// # Safety
+/// The CPU must have NEON and PMULL.
+#[cfg(all(target_arch = "arm", feature = "std"))]
+#[unsafe(naked)]
+unsafe extern "C" fn mul_mod_arm(a: u64, b: u64, poly: u64, mu: u64, width: u32) -> u64 {
+    core::arch::naked_asm!(
+        ".arch armv8-a",
+        ".arch_extension crypto",
+        "vmov d0, r0, r1",
+        "vmov d1, r2, r3",
+        "vld1.64 {{d2, d3}}, [sp]",
+        "ldr r12, [sp, #16]",
+        // d4 = -width, d5 = 64 - width, d6 = width - 64, d7 = the width's mask
+        "rsb r0, r12, #0",
+        "rsb r1, r12, #64",
+        "rsb r2, r1, #0",
+        "mov r3, #0",
+        "vmov d4, r0, r3",
+        "vmov d5, r1, r3",
+        "vmov d6, r2, r3",
+        "vmov.i8 d7, #0xff",
+        "vshl.u64 d7, d7, d6",
+        // T = a * b; upper = T >> width; lower = T & mask
+        "vmull.p64 q8, d0, d1",
+        "vshl.u64 d18, d16, d4",
+        "vshl.u64 d19, d17, d5",
+        "vorr d18, d18, d19",
+        "vand d16, d16, d7",
+        // quotient = ((upper * mu) >> width) ^ upper
+        "vmull.p64 q10, d18, d3",
+        "vshl.u64 d20, d20, d4",
+        "vshl.u64 d21, d21, d5",
+        "vorr d20, d20, d21",
+        "veor d20, d20, d18",
+        // lower ^ ((quotient * poly) & mask)
+        "vmull.p64 q11, d20, d2",
+        "vand d22, d22, d7",
+        "veor d16, d16, d22",
+        "vmov r0, r1, d16",
+        "bx lr",
+        arm_kernel_end!(),
+    )
 }

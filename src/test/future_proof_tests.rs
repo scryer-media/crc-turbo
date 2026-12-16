@@ -1361,7 +1361,12 @@ fn test_future_expansion_backwards_compatibility() {
 
 #[cfg(all(
     feature = "ffi",
-    any(target_arch = "aarch64", target_arch = "x86_64", target_arch = "x86")
+    any(
+        target_arch = "aarch64",
+        target_arch = "x86_64",
+        target_arch = "x86",
+        target_arch = "arm"
+    )
 ))]
 mod ffi_tests {
     use crate::ffi::CrcTurboParams;
