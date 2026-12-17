@@ -191,7 +191,6 @@ v4s3x3!(
     ///
     /// `buf` must be valid for reads of `len` bytes, and the CPU must have AVX2, SSE4.2 and
     /// PCLMULQDQ.
-    #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx2,sse4.2,pclmulqdq")]
     crc32_iscsi_avx2_v4s3x3
 );

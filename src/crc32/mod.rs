@@ -15,6 +15,7 @@ pub(crate) mod fusion;
 /// Powers of x modulo the CRC-32 polynomials, at compile time. Outside `fusion` because the
 /// x86 short folds derive their keys from it without `std`.
 #[cfg(any(
+    target_arch = "x86",
     target_arch = "x86_64",
     target_arch = "aarch64",
     all(target_arch = "arm", feature = "std")

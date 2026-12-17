@@ -246,7 +246,7 @@ impl X86_64Avx512VpclmulqdqOps {
         if units == done {
             return folded;
         }
-        crate::arch::x86_64::avx2_vpclmulqdq::fold_short_256(
+        crate::arch::x86::avx2_vpclmulqdq::fold_short_256(
             folded,
             data.add(done * 16),
             units - done + 1,
@@ -488,7 +488,7 @@ impl ArchOps for X86_64Avx512VpclmulqdqOps {
         if head_in_data && units >= 8 {
             return Some(self.fold_short_512(head, data, units, keys, reflected));
         }
-        Some(crate::arch::x86_64::avx2_vpclmulqdq::fold_short_256(
+        Some(crate::arch::x86::avx2_vpclmulqdq::fold_short_256(
             head,
             data,
             units,

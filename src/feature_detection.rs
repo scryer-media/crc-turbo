@@ -123,6 +123,10 @@ fn tier_to_target_string(tier: PerformanceTier) -> String {
         PerformanceTier::AArch64Aes => "aarch64-neon-pmull".to_string(),
         PerformanceTier::X86_64Avx512Vpclmulqdq => "x86_64-avx512-vpclmulqdq".to_string(),
         PerformanceTier::X86_64Avx512Pclmulqdq => "x86_64-avx512-pclmulqdq".to_string(),
+        // One tier on both x86 targets, named for the target it runs on.
+        PerformanceTier::X86_64Avx2Vpclmulqdq if cfg!(target_arch = "x86") => {
+            "x86-avx2-vpclmulqdq".to_string()
+        }
         PerformanceTier::X86_64Avx2Vpclmulqdq => "x86_64-avx2-vpclmulqdq".to_string(),
         PerformanceTier::X86_64SsePclmulqdq => "x86_64-sse-pclmulqdq".to_string(),
         PerformanceTier::X86SsePclmulqdq => "x86-sse-pclmulqdq".to_string(),
@@ -345,6 +349,9 @@ pub(crate) fn select_performance_tier(capabilities: &ArchCapabilities) -> Perfor
 
     #[cfg(target_arch = "x86")]
     {
+        if capabilities.has_vpclmulqdq && capabilities.has_avx2 {
+            return PerformanceTier::X86_64Avx2Vpclmulqdq;
+        }
         if capabilities.has_pclmulqdq {
             return PerformanceTier::X86SsePclmulqdq;
         }
@@ -384,8 +391,9 @@ pub enum ArchOpsInstance {
     X86_64Avx512Pclmulqdq(crate::arch::x86_64::avx512::X86_64Avx512PclmulqdqOps),
     #[cfg(target_arch = "x86_64")]
     X86_64Avx512Vpclmulqdq(crate::arch::x86_64::avx512_vpclmulqdq::X86_64Avx512VpclmulqdqOps),
-    #[cfg(target_arch = "x86_64")]
-    X86_64Avx2Vpclmulqdq(crate::arch::x86_64::avx2_vpclmulqdq::X86_64Avx2VpclmulqdqOps),
+    /// The AVX2 and VPCLMULQDQ tier, on either x86 target
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    X86_64Avx2Vpclmulqdq(crate::arch::x86::avx2_vpclmulqdq::X86_64Avx2VpclmulqdqOps),
     /// 32-bit arm with NEON, PMULL and the CRC32 instructions; its kernels are in `arch::arm`
     #[cfg(target_arch = "arm")]
     ArmNeonPmullCrc,
@@ -420,7 +428,7 @@ impl ArchOpsInstance {
             ArchOpsInstance::X86_64Avx512Pclmulqdq(_) => PerformanceTier::X86_64Avx512Pclmulqdq,
             #[cfg(target_arch = "x86_64")]
             ArchOpsInstance::X86_64Avx512Vpclmulqdq(_) => PerformanceTier::X86_64Avx512Vpclmulqdq,
-            #[cfg(target_arch = "x86_64")]
+            #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
             ArchOpsInstance::X86_64Avx2Vpclmulqdq(_) => PerformanceTier::X86_64Avx2Vpclmulqdq,
             #[cfg(target_arch = "arm")]
             ArchOpsInstance::ArmNeonPmullCrc => PerformanceTier::ArmNeonPmullCrc,
@@ -542,7 +550,7 @@ fn tier_from_target(target: &str) -> Option<PerformanceTier> {
         "aarch64-neon-pmull" => PerformanceTier::AArch64Aes,
         "x86_64-avx512-vpclmulqdq" => PerformanceTier::X86_64Avx512Vpclmulqdq,
         "x86_64-avx512-pclmulqdq" => PerformanceTier::X86_64Avx512Pclmulqdq,
-        "x86_64-avx2-vpclmulqdq" => PerformanceTier::X86_64Avx2Vpclmulqdq,
+        "x86_64-avx2-vpclmulqdq" | "x86-avx2-vpclmulqdq" => PerformanceTier::X86_64Avx2Vpclmulqdq,
         "x86_64-sse-pclmulqdq" => PerformanceTier::X86_64SsePclmulqdq,
         "x86-sse-pclmulqdq" => PerformanceTier::X86SsePclmulqdq,
         "arm-neon-pmull-crc" => PerformanceTier::ArmNeonPmullCrc,
@@ -573,7 +581,9 @@ fn tier_supported(tier: PerformanceTier, capabilities: &ArchCapabilities) -> boo
             cfg!(target_arch = "x86_64") && capabilities.has_avx512vl
         }
         PerformanceTier::X86_64Avx2Vpclmulqdq => {
-            cfg!(target_arch = "x86_64") && capabilities.has_avx2 && capabilities.has_vpclmulqdq
+            cfg!(any(target_arch = "x86", target_arch = "x86_64"))
+                && capabilities.has_avx2
+                && capabilities.has_vpclmulqdq
         }
         // Both names select the one SSE implementation, which runs on either x86 target.
         PerformanceTier::X86_64SsePclmulqdq | PerformanceTier::X86SsePclmulqdq => {
@@ -632,9 +642,9 @@ fn create_arch_ops_from_tier(tier: PerformanceTier) -> ArchOpsInstance {
             use crate::arch::x86_64::avx512::X86_64Avx512PclmulqdqOps;
             ArchOpsInstance::X86_64Avx512Pclmulqdq(X86_64Avx512PclmulqdqOps::new())
         }
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         PerformanceTier::X86_64Avx2Vpclmulqdq => {
-            use crate::arch::x86_64::avx2_vpclmulqdq::X86_64Avx2VpclmulqdqOps;
+            use crate::arch::x86::avx2_vpclmulqdq::X86_64Avx2VpclmulqdqOps;
             ArchOpsInstance::X86_64Avx2Vpclmulqdq(X86_64Avx2VpclmulqdqOps::new())
         }
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -1325,7 +1335,11 @@ mod tests {
                 ),
                 (
                     PerformanceTier::X86_64Avx2Vpclmulqdq,
-                    "x86_64-avx2-vpclmulqdq",
+                    if cfg!(target_arch = "x86") {
+                        "x86-avx2-vpclmulqdq"
+                    } else {
+                        "x86_64-avx2-vpclmulqdq"
+                    },
                 ),
                 (PerformanceTier::X86_64SsePclmulqdq, "x86_64-sse-pclmulqdq"),
                 (PerformanceTier::X86SsePclmulqdq, "x86-sse-pclmulqdq"),

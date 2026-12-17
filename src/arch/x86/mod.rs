@@ -4,6 +4,10 @@
 
 #![cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 
+pub(crate) mod avx2_vpclmulqdq;
+#[cfg(feature = "std")]
+pub(crate) mod iso_hdlc_ecore;
+pub(crate) mod iso_hdlc_xmm;
 pub(crate) mod short_asm;
 pub mod sse;
 

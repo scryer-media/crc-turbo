@@ -17,9 +17,19 @@ const TIERS: &[&str] = &[
     "x86_64-avx512-pclmulqdq",
     "x86_64-avx2-vpclmulqdq",
     "x86_64-sse-pclmulqdq",
+    "x86-avx2-vpclmulqdq",
     "x86-sse-pclmulqdq",
     "software-fallback-tables",
 ];
+
+/// Whether two names select the same implementation: each of the SSE and the AVX2 tiers has
+/// one for either x86 target.
+fn same(a: &str, b: &str) -> bool {
+    a == b
+        || ["sse-pclmulqdq", "avx2-vpclmulqdq"]
+            .iter()
+            .any(|tier| a.ends_with(tier) && b.ends_with(tier))
+}
 
 fn run(bin: &str, tier: Option<&str>, args: &[&str]) -> String {
     let mut command = common::bin(bin);
@@ -62,10 +72,7 @@ fn forcing_a_tier_selects_it_when_the_cpu_has_it_and_is_ignored_otherwise() {
     for tier in TIERS {
         let selected = target(Some(tier));
         assert!(
-            selected == *tier
-                || selected == detected
-                // the SSE implementation reports one name for both x86 spellings
-                || (tier.ends_with("sse-pclmulqdq") && selected.ends_with("sse-pclmulqdq")),
+            same(tier, &selected) || selected == detected,
             "forcing {tier} selected {selected} (detected {detected})"
         );
     }
@@ -99,9 +106,12 @@ fn forcing_a_tier_selects_it_when_the_cpu_has_it_and_is_ignored_otherwise() {
             "x86_64-sse-pclmulqdq",
             "software-fallback-tables",
         ],
+        &[
+            "x86-avx2-vpclmulqdq",
+            "x86-sse-pclmulqdq",
+            "software-fallback-tables",
+        ],
     ];
-    let same =
-        |a: &str, b: &str| a == b || (a.ends_with("sse-pclmulqdq") && b.ends_with("sse-pclmulqdq"));
     for chain in CHAINS {
         let Some(position) = chain.iter().position(|tier| same(tier, &detected)) else {
             continue;

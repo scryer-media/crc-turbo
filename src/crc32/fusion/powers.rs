@@ -3,10 +3,12 @@
 
 #![cfg(any(
     target_arch = "aarch64",
+    target_arch = "x86",
     target_arch = "x86_64",
     all(target_arch = "arm", feature = "std")
 ))]
 
+#[cfg(any(target_arch = "aarch64", target_arch = "arm", target_arch = "x86_64"))]
 use crate::crc32::consts::CRC32_ISCSI;
 #[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
 use crate::crc32::consts::CRC32_ISO_HDLC;
@@ -48,6 +50,7 @@ pub(crate) const fn x_to_the(mut n: u64, poly: u32) -> u32 {
 /// kernels load them: `x^(8 * distance + 31)` for the low half, `x^(8 * distance - 33)` for the
 /// high half, both mod P. This is the fast-crc32 generator's key, so a lane folded with it ends
 /// in the same `x^32`-scaled form the final two CRC32 instructions reduce.
+#[cfg(any(target_arch = "aarch64", target_arch = "arm", target_arch = "x86_64"))]
 pub(crate) const fn fold_keys(distance: usize, poly: u32) -> [u64; 2] {
     let bits = 8 * distance as u64;
     [
@@ -57,6 +60,7 @@ pub(crate) const fn fold_keys(distance: usize, poly: u32) -> [u64; 2] {
 }
 
 /// [`fold_keys`] for CRC-32/ISCSI.
+#[cfg(any(target_arch = "aarch64", target_arch = "arm", target_arch = "x86_64"))]
 pub(crate) const fn iscsi_fold_keys(distance: usize) -> [u64; 2] {
     fold_keys(distance, (CRC32_ISCSI.poly as u32).reverse_bits())
 }

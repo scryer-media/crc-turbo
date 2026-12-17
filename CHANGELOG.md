@@ -503,6 +503,15 @@ own changelog up to the fork point continues below, unchanged.
 - `Digest::combine` wraps the byte count instead of overflowing, and the
   public table generators assert their width.
 
+## 1.13.1 - 2026-12-16
+
+### Added
+
+- 32-bit x86 selects the AVX2 and VPCLMULQDQ tier, the E-core
+  CRC-32/ISO-HDLC entry and the AVX2 CRC-32C kernels on CPUs that have them,
+  and uses the CRC32 instruction for short CRC-32C inputs. The tier reports
+  as `x86-avx2-vpclmulqdq` there. AVX-512 tiers remain x86-64 only.
+
 ## 1.13.0 - 2026-12-16
 
 32-bit ARM gains accelerated tiers. Every other target is unchanged.

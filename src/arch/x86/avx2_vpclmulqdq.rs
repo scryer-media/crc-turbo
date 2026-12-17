@@ -8,12 +8,15 @@
 //! stream layout as the SSE tier's fold-by-8 loop, folded two streams per carry-less multiply.
 //! Every CRC width and bit order uses it through the same keys the SSE and AVX-512 tiers use.
 
-#![cfg(target_arch = "x86_64")]
+#![cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 
 use crate::arch::x86::sse::X86SsePclmulqdqOps;
 use crate::enums::Reflector;
 use crate::structs::CrcState;
 use crate::traits::{ArchOps, EnhancedCrcWidth};
+#[cfg(target_arch = "x86")]
+use core::arch::x86::*;
+#[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
 
 /// Implements the ArchOps trait using 256-bit AVX2 and VPCLMULQDQ instructions.
@@ -41,6 +44,7 @@ impl X86_64Avx2VpclmulqdqOps {
     }
 }
 
+#[cfg(any(target_arch = "x86_64", all(target_arch = "x86", feature = "std")))]
 impl X86_64Avx2VpclmulqdqOps<true> {
     /// The same fold with a software prefetch in its loop, for Intel's E-core parts, whose
     /// hardware prefetchers do not keep up with it past the L2: on a Xeon 6731E it cost
