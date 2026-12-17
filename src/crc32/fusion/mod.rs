@@ -19,7 +19,7 @@ mod x86;
 
 /// Whether this CPU is one of Intel's E-core parts, [`x86::CpuId::is_intel_ecore`]: the CPUs
 /// whose dispatch takes the E-core plans, under the ISA tier.
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub(crate) fn is_intel_ecore() -> bool {
     x86::CpuId::detect().is_intel_ecore()
 }

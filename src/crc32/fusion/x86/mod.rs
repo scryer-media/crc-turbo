@@ -26,9 +26,7 @@ use iscsi::sse_pclmulqdq::crc32_iscsi_avx2_v4_asm;
 #[cfg(all(target_arch = "x86_64", not(miri)))]
 pub(crate) use iscsi::sse_pclmulqdq::crc32_iscsi_avx2_v4_asm as crc32_iscsi_ecore_window;
 use iscsi::sse_pclmulqdq::crc32_iscsi_sse_v4x2s4x4;
-#[cfg(target_arch = "x86_64")]
 use iscsi::sse_pclmulqdq::{crc32_iscsi_avx2_s3, crc32_iscsi_avx2_v4, crc32_iscsi_avx2_v4x2s4x4};
-#[cfg(target_arch = "x86_64")]
 use iscsi::sse_pclmulqdq_far::crc32_iscsi_avx2_v4s3x3;
 use iscsi::sse_pclmulqdq_far::crc32_iscsi_sse_v4s3x3;
 
@@ -160,7 +158,6 @@ pub(crate) enum IscsiKernel {
     Sse,
     /// The same kernels compiled for AVX2, on CPUs that have it: the VEX encoding of the same
     /// 128-bit instructions, which saves a register copy before most of them.
-    #[cfg(target_arch = "x86_64")]
     Avx2,
     /// 128-bit PCLMULQDQ folds with AVX-512VL ternary logic beside three CRC32 streams.
     #[cfg(target_arch = "x86_64")]
@@ -179,8 +176,7 @@ pub(crate) enum IscsiKernel {
 pub(crate) fn select_iscsi_kernel(
     tier: PerformanceTier,
     has_sse42: bool,
-    // 32-bit x86 has no AVX2 build of the kernels
-    #[cfg_attr(target_arch = "x86", allow(unused_variables))] has_avx2: bool,
+    has_avx2: bool,
 ) -> Option<IscsiKernel> {
     if !has_sse42 {
         return None;
@@ -191,7 +187,6 @@ pub(crate) fn select_iscsi_kernel(
         PerformanceTier::X86_64Avx512Vpclmulqdq => Some(IscsiKernel::Avx512Vpclmulqdq),
         #[cfg(target_arch = "x86_64")]
         PerformanceTier::X86_64Avx512Pclmulqdq => Some(IscsiKernel::Avx512Pclmulqdq),
-        #[cfg(target_arch = "x86_64")]
         PerformanceTier::X86_64Avx2Vpclmulqdq
         | PerformanceTier::X86_64SsePclmulqdq
         | PerformanceTier::X86SsePclmulqdq
@@ -215,7 +210,6 @@ pub(crate) fn select_iscsi_kernel(
 pub(crate) fn iscsi_kernel_fn(kernel: IscsiKernel) -> unsafe fn(u32, &[u8]) -> u32 {
     match kernel {
         IscsiKernel::Sse => crc32_iscsi_sse,
-        #[cfg(target_arch = "x86_64")]
         IscsiKernel::Avx2 => crc32_iscsi_avx2::<SSE_FAR_MIN, 0, { usize::MAX }>,
         #[cfg(target_arch = "x86_64")]
         IscsiKernel::Avx512Pclmulqdq => crc32_iscsi_avx512_pclmulqdq::<0>,
@@ -681,7 +675,6 @@ pub(crate) unsafe fn crc32_iscsi_sse(crc: u32, data: &[u8]) -> u32 {
 /// # Safety
 ///
 /// The CPU must have AVX2, SSE4.2 and PCLMULQDQ.
-#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,sse4.2,pclmulqdq")]
 pub(crate) unsafe fn crc32_iscsi_avx2<
     const FAR_MIN: usize,
@@ -979,20 +972,20 @@ pub unsafe fn crc32_iscsi_small_unaligned(mut crc: u32, data: &[u8]) -> u32 {
 }
 
 /// The dispatch entry's short arm: [`crc32_iscsi_short_inline`] where it can be built, which
-/// inlines into the entry, and [`crc32_iscsi_small_unaligned`], called, on 32-bit x86 and under
-/// Miri, which runs no inline assembly.
+/// inlines into the entry, and [`crc32_iscsi_small_unaligned`], called, under Miri, which runs no
+/// inline assembly.
 ///
 /// # Safety
 ///
 /// The CPU must have SSE4.2.
 #[inline(always)]
 pub(crate) unsafe fn crc32_iscsi_direct(crc: u32, data: &[u8]) -> u32 {
-    #[cfg(all(target_arch = "x86_64", not(miri)))]
+    #[cfg(not(miri))]
     {
         crc32_iscsi_short_inline(crc, data)
     }
 
-    #[cfg(not(all(target_arch = "x86_64", not(miri))))]
+    #[cfg(miri)]
     {
         crc32_iscsi_small_unaligned(crc, data)
     }
@@ -1111,6 +1104,118 @@ pub(crate) unsafe fn crc32_iscsi_short_inline(crc: u32, data: &[u8]) -> u32 {
     crc as u32
 }
 
+/// [`crc32_iscsi_short_inline`] on 32-bit x86, which has the CRC32 instruction for 32 bits at
+/// most: the same steps and the same ladder, each 8-byte step as two 4-byte ones.
+///
+/// # Safety
+///
+/// The CPU must have SSE4.2, as for the 64-bit form.
+#[cfg(all(target_arch = "x86", not(miri)))]
+#[inline(always)]
+pub(crate) unsafe fn crc32_iscsi_short_inline(crc: u32, data: &[u8]) -> u32 {
+    use core::arch::asm;
+
+    let mut crc = crc;
+
+    // SAFETY: every load is of bytes from `p` to `p + n`, the buffer, as in the 64-bit form
+    unsafe {
+        asm!(
+            "cmp {n}, 64",
+            "jb 3f",
+            "2:",
+            "crc32 {c}, dword ptr [{p}]",
+            "crc32 {c}, dword ptr [{p} + 4]",
+            "crc32 {c}, dword ptr [{p} + 8]",
+            "crc32 {c}, dword ptr [{p} + 12]",
+            "crc32 {c}, dword ptr [{p} + 16]",
+            "crc32 {c}, dword ptr [{p} + 20]",
+            "crc32 {c}, dword ptr [{p} + 24]",
+            "crc32 {c}, dword ptr [{p} + 28]",
+            "crc32 {c}, dword ptr [{p} + 32]",
+            "crc32 {c}, dword ptr [{p} + 36]",
+            "crc32 {c}, dword ptr [{p} + 40]",
+            "crc32 {c}, dword ptr [{p} + 44]",
+            "crc32 {c}, dword ptr [{p} + 48]",
+            "crc32 {c}, dword ptr [{p} + 52]",
+            "crc32 {c}, dword ptr [{p} + 56]",
+            "crc32 {c}, dword ptr [{p} + 60]",
+            "add {p}, 64",
+            "sub {n}, 64",
+            "cmp {n}, 64",
+            "jae 2b",
+            "3:",
+            "cmp {n}, 32",
+            "jae 13f",
+            "4:",
+            "cmp {n}, 16",
+            "jae 14f",
+            "5:",
+            "cmp {n}, 8",
+            "jae 15f",
+            "6:",
+            "cmp {n}, 4",
+            "jae 16f",
+            "7:",
+            "cmp {n}, 2",
+            "jae 17f",
+            "8:",
+            "test {n}, {n}",
+            "jz 9f",
+            "18:",
+            "crc32 {c}, byte ptr [{p}]",
+            "jmp 9f",
+            "13:",
+            "crc32 {c}, dword ptr [{p}]",
+            "crc32 {c}, dword ptr [{p} + 4]",
+            "crc32 {c}, dword ptr [{p} + 8]",
+            "crc32 {c}, dword ptr [{p} + 12]",
+            "crc32 {c}, dword ptr [{p} + 16]",
+            "crc32 {c}, dword ptr [{p} + 20]",
+            "crc32 {c}, dword ptr [{p} + 24]",
+            "crc32 {c}, dword ptr [{p} + 28]",
+            "add {p}, 32",
+            "sub {n}, 32",
+            "cmp {n}, 16",
+            "jb 5b",
+            "14:",
+            "crc32 {c}, dword ptr [{p}]",
+            "crc32 {c}, dword ptr [{p} + 4]",
+            "crc32 {c}, dword ptr [{p} + 8]",
+            "crc32 {c}, dword ptr [{p} + 12]",
+            "add {p}, 16",
+            "sub {n}, 16",
+            "cmp {n}, 8",
+            "jb 6b",
+            "15:",
+            "crc32 {c}, dword ptr [{p}]",
+            "crc32 {c}, dword ptr [{p} + 4]",
+            "add {p}, 8",
+            "sub {n}, 8",
+            "cmp {n}, 4",
+            "jb 7b",
+            "16:",
+            "crc32 {c}, dword ptr [{p}]",
+            "add {p}, 4",
+            "sub {n}, 4",
+            "cmp {n}, 2",
+            "jb 8b",
+            "17:",
+            "crc32 {c}, word ptr [{p}]",
+            "add {p}, 2",
+            "sub {n}, 2",
+            "test {n}, {n}",
+            "jnz 18b",
+            "9:",
+            c = inout(reg) crc,
+            p = inout(reg) data.as_ptr() => _,
+            n = inout(reg) data.len() => _,
+            options(pure, readonly, nostack),
+        );
+    }
+
+    crc
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1153,10 +1258,7 @@ mod tests {
     /// Below AVX-512 the kernels' AVX2 build is taken wherever the CPU has AVX2.
     #[test]
     fn each_tier_selects_its_own_kernel() {
-        #[cfg(target_arch = "x86_64")]
         let below_avx512_with_avx2 = Some(IscsiKernel::Avx2);
-        #[cfg(target_arch = "x86")]
-        let below_avx512_with_avx2 = Some(IscsiKernel::Sse);
 
         // (tier, without AVX2, with AVX2)
         let tiers = [

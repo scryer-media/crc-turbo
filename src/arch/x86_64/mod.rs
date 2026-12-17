@@ -4,11 +4,11 @@
 
 #![cfg(target_arch = "x86_64")]
 
-pub mod avx2_vpclmulqdq;
+/// The AVX2 and VPCLMULQDQ tier's operations, which also run on x86.
+pub mod avx2_vpclmulqdq {
+    pub use crate::arch::x86::avx2_vpclmulqdq::X86_64Avx2VpclmulqdqOps;
+}
 pub mod avx512;
 pub mod avx512_vpclmulqdq;
 #[cfg(feature = "std")]
-pub(crate) mod iso_hdlc_ecore;
-#[cfg(feature = "std")]
 pub(crate) mod iso_hdlc_fold512;
-pub(crate) mod iso_hdlc_xmm;

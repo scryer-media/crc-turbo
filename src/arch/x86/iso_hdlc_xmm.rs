@@ -11,8 +11,11 @@
 //! `crc32_pclmul_avx` below 1 KiB on every CPU with PCLMULQDQ and AVX, the distribution
 //! package's build included, whose disassembly this follows.
 
-#![cfg(target_arch = "x86_64")]
+#![cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 
+#[cfg(target_arch = "x86")]
+use core::arch::x86::*;
+#[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
 
 use crate::arch::x86::sse::X86SsePclmulqdqOps;

@@ -1507,9 +1507,8 @@ macro_rules! iso_hdlc_checksum {
             let len = bytes.len();
             if len >= 16 {
                 $(
-                    #[cfg(target_arch = "x86_64")]
                     if len < $xmm_end {
-                        return crate::arch::x86_64::iso_hdlc_xmm::iso_hdlc_xmm(0, bytes);
+                        return crate::arch::x86::iso_hdlc_xmm::iso_hdlc_xmm(0, bytes);
                     }
                 )?
                 if len < short_end!($v) {
@@ -1575,7 +1574,6 @@ iso_hdlc_checksum!(
     xmm: 1024
 );
 
-#[cfg(target_arch = "x86_64")]
 short_fns!(
     "sse4.1,pclmulqdq,avx",
     avx,
@@ -1588,7 +1586,6 @@ short_fns!(
     short128_avx_f32,
     short128_avx_f64
 );
-#[cfg(target_arch = "x86_64")]
 iso_hdlc_update!("sse4.1,pclmulqdq,avx", avx, h128, iso_hdlc_short128_avx);
 #[cfg(target_arch = "x86_64")]
 iso_hdlc_checksum!(
@@ -1611,7 +1608,6 @@ iso_hdlc_checksum!(
     crate::arch::x86_64::avx512::X86_64Avx512PclmulqdqOps::new(),
     xmm: 128
 );
-#[cfg(target_arch = "x86_64")]
 iso_hdlc_checksum!(
     "avx2,vpclmulqdq,sse4.1,pclmulqdq",
     avx,
@@ -1619,7 +1615,7 @@ iso_hdlc_checksum!(
     iso_hdlc_checksum_avx2_vpclmulqdq,
     iso_hdlc_mid_x86_64_avx2_vpclmulqdq,
     iso_hdlc_fold_x86_64_avx2_vpclmulqdq,
-    crate::arch::x86_64::avx2_vpclmulqdq::X86_64Avx2VpclmulqdqOps::new()
+    crate::arch::x86::avx2_vpclmulqdq::X86_64Avx2VpclmulqdqOps::new()
 );
 // Sapphire Rapids: the 512-bit ladder, and the 512-bit cascade from 256 bytes, see
 // `crate::arch::choose_iso_hdlc`
@@ -1649,7 +1645,7 @@ iso_hdlc_checksum!(
 
 /// The wide ladders' bodies from a carried CRC, for the tests: the checksum entries are the
 /// only callers in the library, and they start from no CRC.
-#[cfg(all(test, feature = "std", target_arch = "x86_64"))]
+#[cfg(all(test, feature = "std"))]
 mod wide_updates {
     use super::*;
 
@@ -1659,6 +1655,7 @@ mod wide_updates {
         w256,
         iso_hdlc_short_w256
     );
+    #[cfg(target_arch = "x86_64")]
     iso_hdlc_update!("avx512vl,vpclmulqdq", avx, w512, iso_hdlc_short_w512);
 }
 
@@ -1775,7 +1772,6 @@ mod tests {
             ],
             iso_hdlc_short_avx,
         );
-        #[cfg(target_arch = "x86_64")]
         check(
             128,
             [
@@ -1826,7 +1822,6 @@ mod tests {
     /// The 256-bit ladder of the AVX2 tier with VPCLMULQDQ, through its update body and the
     /// tier's checksum entry, forced onto them.
     #[test]
-    #[cfg(target_arch = "x86_64")]
     #[cfg_attr(miri, ignore)]
     fn test_w256_matches_software() {
         if !(is_x86_feature_detected!("avx2")

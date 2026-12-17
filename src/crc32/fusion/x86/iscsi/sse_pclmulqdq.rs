@@ -351,7 +351,6 @@ v4x2s4x4!(
     ///
     /// `buf` must be valid for reads of `len` bytes, and the CPU must have AVX2, SSE4.2 and
     /// PCLMULQDQ.
-    #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx2,sse4.2,pclmulqdq")]
     crc32_iscsi_avx2_v4x2s4x4
 );
@@ -424,7 +423,6 @@ v4!(
     ///
     /// `buf` must be valid for reads of `len` bytes, and the CPU must have AVX2, SSE4.2 and
     /// PCLMULQDQ.
-    #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx2,sse4.2,pclmulqdq")]
     crc32_iscsi_avx2_v4
 );
@@ -613,7 +611,6 @@ pub unsafe fn crc32_iscsi_avx2_v4_asm(crc0: u32, buf: *const u8, len: usize) -> 
 }
 
 /// The shortest aligned length [`s3!`] splits into streams.
-#[cfg(target_arch = "x86_64")]
 const S3_MIN: usize = 3 * 8 * 4 + 8;
 
 /// Defines the CRC32-instruction-only kernel under the given name and attributes.
@@ -685,7 +682,6 @@ s3!(
     /// # Safety
     ///
     /// `buf` must be valid for reads of `len` bytes, and the CPU must have SSE4.2 and PCLMULQDQ.
-    #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx2,sse4.2,pclmulqdq")]
     crc32_iscsi_avx2_s3
 );

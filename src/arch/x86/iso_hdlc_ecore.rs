@@ -42,7 +42,7 @@
 //! whole function, with no test of the ladder ahead of it and one length test to the 128-bit
 //! fold at its end.
 
-#![cfg(target_arch = "x86_64")]
+#![cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 
 #[cfg(not(miri))]
 use core::arch::asm;
@@ -150,9 +150,9 @@ unsafe fn update(state: u32, bytes: &[u8]) -> u32 {
     // Miri runs the same shape from intrinsics.
     #[cfg(miri)]
     {
-        !(crate::arch::x86_64::iso_hdlc_xmm::iso_hdlc_xmm(!state, bytes) as u32)
+        !(crate::arch::x86::iso_hdlc_xmm::iso_hdlc_xmm(!state, bytes) as u32)
     }
-    #[cfg(not(miri))]
+    #[cfg(all(target_arch = "x86_64", not(miri)))]
     {
         let out: u32;
         // SAFETY: every read is within `bytes`, whose length is 16 to 1023: whole blocks before
@@ -301,6 +301,152 @@ unsafe fn update(state: u32, bytes: &[u8]) -> u32 {
         );
         out
     }
+    #[cfg(all(target_arch = "x86", not(miri)))]
+    {
+        let out: u32;
+        // SAFETY: as for the 64-bit form. 32-bit x86 has no RIP-relative addressing, so the
+        // constants come through a pointer operand, and five general registers are all the
+        // compiler can give: the loop counts down the register that brought `state` in, in place
+        // of an end pointer, and the tail indexes the shift table from that pointer.
+        asm!(
+            "vmovd xmm0, {s}",
+            "vpxor xmm0, xmm0, xmmword ptr [{p}]",
+            "cmp {n}, 63",
+            "ja 20f",
+            // 16 to 63 bytes: one accumulator, block by block.
+            "vmovdqa xmm6, xmmword ptr [{c} + {k1}]",
+            "lea {q}, [{p} + 16]",
+            "cmp {n}, 31",
+            "jbe 25f",
+            "vpclmulqdq xmm1, xmm0, xmm6, 0x00",
+            "vpclmulqdq xmm0, xmm0, xmm6, 0x11",
+            "lea {q}, [{p} + 32]",
+            "vpxor xmm0, xmm1, xmm0",
+            "vpxor xmm0, xmm0, xmmword ptr [{p} + 16]",
+            "cmp {n}, 47",
+            "jbe 25f",
+            "vpclmulqdq xmm1, xmm0, xmm6, 0x00",
+            "vpclmulqdq xmm0, xmm0, xmm6, 0x11",
+            "lea {q}, [{p} + 48]",
+            "vpxor xmm0, xmm1, xmm0",
+            "vpxor xmm0, xmm0, xmmword ptr [{p} + 32]",
+            "jmp 25f",
+            // 64 bytes and more: four accumulators, then onto one; falls into the tail.
+            "20:",
+            "vmovdqu xmm7, xmmword ptr [{p} + 16]",
+            "vmovdqu xmm4, xmmword ptr [{p} + 32]",
+            "lea {q}, [{p} + 64]",
+            "vmovdqu xmm2, xmmword ptr [{p} + 48]",
+            "cmp {n}, 127",
+            "jbe 22f",
+            "lea {s}, [{n} - 128]",
+            "vmovdqa xmm6, xmmword ptr [{c} + {k4}]",
+            "shr {s}, 6",
+            "inc {s}",
+            ".p2align 4",
+            "21:",
+            "vpclmulqdq xmm3, xmm7, xmm6, 0x11",
+            "vpclmulqdq xmm1, xmm7, xmm6, 0x00",
+            "vpclmulqdq xmm5, xmm0, xmm6, 0x00",
+            "add {q}, 64",
+            "vpxor xmm1, xmm1, xmm3",
+            "vpclmulqdq xmm3, xmm4, xmm6, 0x00",
+            "vpclmulqdq xmm4, xmm4, xmm6, 0x11",
+            "vpxor xmm3, xmm3, xmm4",
+            "vpclmulqdq xmm0, xmm0, xmm6, 0x11",
+            "vpxor xmm4, xmm3, xmmword ptr [{q} - 32]",
+            "vpclmulqdq xmm3, xmm2, xmm6, 0x00",
+            "vpclmulqdq xmm2, xmm2, xmm6, 0x11",
+            "vpxor xmm0, xmm0, xmm5",
+            "vpxor xmm2, xmm2, xmm3",
+            "vpxor xmm0, xmm0, xmmword ptr [{q} - 64]",
+            "vpxor xmm7, xmm1, xmmword ptr [{q} - 48]",
+            "vpxor xmm2, xmm2, xmmword ptr [{q} - 16]",
+            "dec {s}",
+            "jne 21b",
+            // Four accumulators onto two, then the next 32 bytes if the length has them.
+            "22:",
+            "vmovdqa xmm5, xmmword ptr [{c} + {k2}]",
+            "vpclmulqdq xmm3, xmm0, xmm5, 0x00",
+            "vpclmulqdq xmm0, xmm0, xmm5, 0x11",
+            "vpclmulqdq xmm1, xmm7, xmm5, 0x11",
+            "vpxor xmm3, xmm3, xmm0",
+            "vpclmulqdq xmm0, xmm7, xmm5, 0x00",
+            "vpxor xmm1, xmm1, xmm0",
+            "vpxor xmm3, xmm3, xmm4",
+            "vpxor xmm1, xmm1, xmm2",
+            "test {n}, 32",
+            "je 24f",
+            "vpclmulqdq xmm0, xmm3, xmm5, 0x00",
+            "vpclmulqdq xmm3, xmm3, xmm5, 0x11",
+            "add {q}, 32",
+            "vpxor xmm0, xmm0, xmm3",
+            "vpxor xmm3, xmm0, xmmword ptr [{q} - 32]",
+            "vpclmulqdq xmm0, xmm1, xmm5, 0x00",
+            "vpclmulqdq xmm1, xmm1, xmm5, 0x11",
+            "vpxor xmm0, xmm0, xmm1",
+            "vpxor xmm1, xmm0, xmmword ptr [{q} - 16]",
+            // Two onto one, then the next 16 bytes if the length has them.
+            "24:",
+            "vmovdqa xmm6, xmmword ptr [{c} + {k1}]",
+            "vpclmulqdq xmm0, xmm3, xmm6, 0x00",
+            "vpclmulqdq xmm3, xmm3, xmm6, 0x11",
+            "vpxor xmm0, xmm0, xmm3",
+            "vpxor xmm0, xmm0, xmm1",
+            "test {n}, 16",
+            "je 25f",
+            "vpclmulqdq xmm1, xmm0, xmm6, 0x00",
+            "vpclmulqdq xmm0, xmm0, xmm6, 0x11",
+            "add {q}, 16",
+            "vpxor xmm0, xmm1, xmm0",
+            "vpxor xmm0, xmm0, xmmword ptr [{q} - 16]",
+            // The bytes after the last whole block, read overlapping it.
+            "25:",
+            "mov {s}, {n}",
+            "and {s}, 15",
+            "je 26f",
+            "vmovdqu xmm2, xmmword ptr [{c} + {s} + {shift} + 16]",
+            "vpshufb xmm1, xmm0, xmmword ptr [{c} + {s} + {shift}]",
+            "vpshufb xmm0, xmm0, xmm2",
+            "vpblendvb xmm0, xmm0, xmmword ptr [{q} + {s} - 16], xmm2",
+            "vpclmulqdq xmm2, xmm1, xmm6, 0x00",
+            "vpclmulqdq xmm1, xmm1, xmm6, 0x11",
+            "vpxor xmm1, xmm2, xmm1",
+            "vpxor xmm0, xmm1, xmm0",
+            // 128 bits to 96 by x^96, then the 96-bit Barrett step; the register is the third
+            // 32-bit word.
+            "26:",
+            "vpclmulqdq xmm1, xmm0, xmmword ptr [{c} + {fold96}], 0x00",
+            "vpsrldq xmm0, xmm0, 8",
+            "vpxor xmm0, xmm0, xmm1",
+            "vmovdqa xmm2, xmmword ptr [{c} + {barrett}]",
+            "vpclmulqdq xmm1, xmm0, xmm2, 0x00",
+            "vpclmulqdq xmm1, xmm1, xmm2, 0x10",
+            "vpxor xmm0, xmm0, xmm1",
+            "vpextrd {s}, xmm0, 2",
+            s = inout(reg) state => out,
+            p = in(reg) bytes.as_ptr(),
+            n = in(reg) bytes.len(),
+            q = out(reg) _,
+            c = in(reg) &CONSTS,
+            k4 = const K4,
+            k2 = const K2,
+            k1 = const K1,
+            fold96 = const FOLD96,
+            barrett = const BARRETT,
+            shift = const SHIFT,
+            out("xmm0") _,
+            out("xmm1") _,
+            out("xmm2") _,
+            out("xmm3") _,
+            out("xmm4") _,
+            out("xmm5") _,
+            out("xmm6") _,
+            out("xmm7") _,
+            options(pure, readonly, nostack),
+        );
+        out
+    }
 }
 
 /// The E-core parts' CRC-32/ISO-HDLC checksum entry: [`update`] from 16 bytes up to
@@ -337,6 +483,7 @@ pub(crate) unsafe fn iso_hdlc_checksum_ecore(bytes: &[u8]) -> u64 {
 /// # Safety
 ///
 /// The CPU must have AVX, SSE4.1 and PCLMULQDQ.
+#[cfg(target_arch = "x86_64")]
 #[inline(never)]
 #[target_feature(enable = "avx,sse4.1,pclmulqdq")]
 pub(crate) unsafe fn iso_hdlc_checksum_zen2(bytes: &[u8]) -> u64 {
@@ -354,6 +501,7 @@ pub(crate) unsafe fn iso_hdlc_checksum_zen2(bytes: &[u8]) -> u64 {
 }
 
 /// Below 16 bytes on the SSE tier, out of the entry's way.
+#[cfg(target_arch = "x86_64")]
 #[cold]
 #[inline(never)]
 #[target_feature(enable = "avx,sse4.1,pclmulqdq")]
@@ -371,7 +519,7 @@ unsafe fn short_sse(bytes: &[u8]) -> u64 {
 #[inline(never)]
 #[target_feature(enable = "avx2,vpclmulqdq,sse4.1,pclmulqdq")]
 unsafe fn short(bytes: &[u8]) -> u64 {
-    let ops = crate::arch::x86_64::avx2_vpclmulqdq::X86_64Avx2VpclmulqdqOps::new();
+    let ops = crate::arch::x86::avx2_vpclmulqdq::X86_64Avx2VpclmulqdqOps::new();
     !crate::algorithm::update_short::<_, crate::structs::Width32>(
         !0,
         bytes,
@@ -425,6 +573,7 @@ mod tests {
     /// Zen 2's checksum entry, forced onto it, against the software path over every length
     /// from 0 to 1100 from four starts, and across the hand-over to the long fold.
     #[test]
+    #[cfg(target_arch = "x86_64")]
     #[cfg_attr(miri, ignore)]
     fn zen2_entry_tier_matches_software() {
         if !(is_x86_feature_detected!("avx")
