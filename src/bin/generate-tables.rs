@@ -21,6 +21,102 @@ fn main() {
     generate_crc16_tables();
     generate_crc32_tables();
     generate_crc64_tables();
+    generate_crc5_tables();
+    generate_crc8_tables();
+    generate_crc31_tables();
+}
+
+fn generate_crc5_tables() {
+    println!("pub mod crc5 {{");
+    println!("    //! CRC-5 lookup tables");
+    println!();
+
+    // (name, poly, reflect) — tables computed in 32-bit space
+    let algorithms: &[(&str, u32, bool)] = &[
+        ("CRC5_USB", 0x05, true),
+        ("CRC5_EPC_C1G2", 0x09, false),
+        ("CRC5_G_704", 0x15, true),
+    ];
+
+    for (name, poly, reflect) in algorithms {
+        print_scaled_table_u32(name, 5, *poly, *reflect);
+    }
+
+    println!("}}");
+    println!();
+}
+
+fn generate_crc8_tables() {
+    println!("pub mod crc8 {{");
+    println!("    //! CRC-8 lookup tables");
+    println!();
+
+    let algorithms: &[(&str, u32, bool)] = &[
+        ("CRC8_SMBUS", 0x07, false),
+        ("CRC8_I_432_1", 0x07, false),
+        ("CRC8_ROHC", 0x07, true),
+        ("CRC8_GSM_A", 0x1d, false),
+        ("CRC8_MIFARE_MAD", 0x1d, false),
+        ("CRC8_I_CODE", 0x1d, false),
+        ("CRC8_HITAG", 0x1d, false),
+        ("CRC8_SAE_J1850", 0x1d, false),
+        ("CRC8_TECH_3250", 0x1d, true),
+        ("CRC8_OPENSAFETY", 0x2f, false),
+        ("CRC8_AUTOSAR", 0x2f, false),
+        ("CRC8_MAXIM_DOW", 0x31, true),
+        ("CRC8_NRSC_5", 0x31, false),
+        ("CRC8_DARC", 0x39, true),
+        ("CRC8_GSM_B", 0x49, false),
+        ("CRC8_LTE", 0x9b, false),
+        ("CRC8_WCDMA", 0x9b, true),
+        ("CRC8_CDMA2000", 0x9b, false),
+        ("CRC8_BLUETOOTH", 0xa7, true),
+        ("CRC8_DVB_S2", 0xd5, false),
+    ];
+
+    for (name, poly, reflect) in algorithms {
+        print_scaled_table_u32(name, 8, *poly, *reflect);
+    }
+
+    println!("}}");
+    println!();
+}
+
+fn generate_crc31_tables() {
+    println!("pub mod crc31 {{");
+    println!("    //! CRC-31 lookup tables");
+    println!();
+
+    let algorithms: &[(&str, u32, bool)] = &[("CRC31_PHILIPS", 0x04c11db7, false)];
+
+    for (name, poly, reflect) in algorithms {
+        print_scaled_table_u32(name, 31, *poly, *reflect);
+    }
+
+    println!("}}");
+    println!();
+}
+
+fn print_scaled_table_u32(name: &str, width: u8, poly: u32, reflect: bool) {
+    let table = generate_table_u32(width, poly, reflect);
+
+    println!("    pub static {}_TABLE: [[u32; 256]; 16] = [", name);
+    for lane in &table {
+        println!("        [");
+        for chunk in lane.chunks(4) {
+            print!("            ");
+            for (i, val) in chunk.iter().enumerate() {
+                print!("0x{:08x}", val);
+                if i < chunk.len() - 1 {
+                    print!(", ");
+                }
+            }
+            println!(",");
+        }
+        println!("        ],");
+    }
+    println!("    ];");
+    println!();
 }
 
 fn generate_crc16_tables() {

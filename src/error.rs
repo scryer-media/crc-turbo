@@ -16,7 +16,7 @@ use crate::CrcAlgorithm;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum CrcError {
-    /// The width is not 16, 32 or 64.
+    /// The width is not 5, 8, 16, 31, 32 or 64.
     UnsupportedWidth(u8),
     /// `refin` and `refout` differ, which no catalogued CRC of a supported width does and the
     /// combine arithmetic does not model.
@@ -39,7 +39,7 @@ impl fmt::Display for CrcError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnsupportedWidth(width) => {
-                write!(f, "unsupported CRC width {width}: must be 16, 32 or 64")
+                write!(f, "unsupported CRC width {width}: must be 5, 8, 16, 31, 32 or 64")
             }
             Self::MismatchedReflection => {
                 f.write_str("unsupported CRC configuration: refin and refout differ")
@@ -66,8 +66,8 @@ mod tests {
     #[test]
     fn every_variant_displays_its_cause() {
         assert_eq!(
-            CrcError::UnsupportedWidth(8).to_string(),
-            "unsupported CRC width 8: must be 16, 32 or 64"
+            CrcError::UnsupportedWidth(7).to_string(),
+            "unsupported CRC width 7: must be 5, 8, 16, 31, 32 or 64"
         );
         assert_eq!(
             CrcError::MismatchedReflection.to_string(),

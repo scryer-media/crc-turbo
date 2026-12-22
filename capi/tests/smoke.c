@@ -51,6 +51,36 @@ int main(void) {
   failed |= check("mixed reflection error", crc_turbo_get_last_error(), MismatchedReflection);
   crc_turbo_clear_error();
 
+  /* Narrow-width built-ins and custom parameters through the C entry points. */
+  failed |= check("CRC-5/USB", crc_turbo_checksum(Crc5Usb, data, len), 0x19);
+  failed |= check("CRC-8/SMBUS", crc_turbo_checksum(Crc8Smbus, data, len), 0xf4);
+  failed |= check("CRC-31/PHILIPS", crc_turbo_checksum(Crc31Philips, data, len), 0x0ce9e46c);
+
+  digest = crc_turbo_digest_new(Crc31Philips);
+  crc_turbo_digest_update(digest, data, 4);
+  crc_turbo_digest_update(digest, data + 4, len - 4);
+  failed |= check("CRC-31/PHILIPS digest", crc_turbo_digest_finalize(digest), 0x0ce9e46c);
+  crc_turbo_digest_free(digest);
+
+  head = crc_turbo_checksum(Crc8Smbus, data, 4);
+  tail = crc_turbo_checksum(Crc8Smbus, data + 4, len - 4);
+  failed |= check("CRC-8/SMBUS combine",
+                  crc_turbo_checksum_combine(Crc8Smbus, head, tail, len - 4), 0xf4);
+
+  struct CrcTurboParams narrow =
+      crc_turbo_get_custom_params("narrow", 5, 0x05, 0x1f, true, 0x1f, 0x19);
+  failed |= check("custom CRC-5", crc_turbo_checksum_with_params(narrow, data, len), 0x19);
+  digest = crc_turbo_digest_new_with_params(narrow);
+  crc_turbo_digest_update(digest, data, len);
+  failed |= check("custom CRC-5 digest", crc_turbo_digest_finalize(digest), 0x19);
+  crc_turbo_digest_free(digest);
+
+  struct CrcTurboParams unsupported =
+      crc_turbo_get_custom_params("bad", 7, 0x07, 0, false, 0, 0);
+  failed |= check("width 7 rejected", unsupported.key_count, 0);
+  failed |= check("width 7 error", crc_turbo_get_last_error(), UnsupportedWidth);
+  crc_turbo_clear_error();
+
   if (!failed) {
     char *target = (char *)crc_turbo_get_calculator_target(Crc32IsoHdlc);
     printf("libcrc_turbo %s: ok (%s)\n", crc_turbo_get_version(), target);
