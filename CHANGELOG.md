@@ -635,7 +635,7 @@ unchanged, except that the AVX-512 tiers now require AVX512F to be reported.
   LTO, where it only checked them, so an error in code generation fails it.
   The MSRV lane checks the x86_64 and aarch64 kernels without `std`.
 - CI runs the suite for 32-bit ARM, with and without `std`, as
-  `armv7-unknown-linux-musleabihf` binaries on the aarch64 Linux runner. The
+  `armv7-unknown-linux-musleabihf` binaries in QEMU. The
   32-bit ARM tiers were built in CI and not run.
 
 ## 1.13.1 - 2026-12-16

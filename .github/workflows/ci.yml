@@ -269,19 +269,24 @@ jobs:
       - name: Test without std
         run: cargo test --locked --no-default-features --lib --target ${{ matrix.target }} --no-fail-fast
 
-  # 32-bit ARM runs natively on the aarch64 runner, whose CPU and kernel run
-  # AArch32 programs, so the NEON, PMULL and CRC32 kernels execute on the
-  # hardware. The musl target links statically with the linker rustup ships,
-  # which leaves the runner without a 32-bit C toolchain or C library to
-  # install.
+  # 32-bit ARM runs in QEMU's user-mode emulation: the aarch64 runner does not
+  # run AArch32 programs. QEMU's `max` CPU has NEON, PMULL and CRC32, so every
+  # 32-bit ARM tier is reached, and it gives the program an auxiliary vector
+  # and /proc/self/auxv that say so. The musl target links statically with the
+  # linker rustup ships, which leaves the runner without a 32-bit C toolchain
+  # or C library to install.
   test-arm-linux:
     name: test-armv7-unknown-linux-musleabihf
-    runs-on: ubuntu-26.04-arm
-    timeout-minutes: 60
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
     env:
       TARGET: armv7-unknown-linux-musleabihf
       CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUSTFLAGS: -C linker-flavor=ld.lld -C linker=rust-lld -C link-self-contained=yes
+      CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUNNER: qemu-arm
+      QEMU_CPU: max
     steps:
+      - name: Install QEMU
+        run: sudo apt-get update && sudo apt-get install -y qemu-user
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
