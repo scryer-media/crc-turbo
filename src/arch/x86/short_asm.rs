@@ -1619,7 +1619,7 @@ iso_hdlc_checksum!(
 );
 // Sapphire Rapids: the 512-bit ladder, and the 512-bit cascade from 256 bytes, see
 // `crate::arch::choose_iso_hdlc`
-#[cfg(all(feature = "std", target_arch = "x86_64"))]
+#[cfg(target_arch = "x86_64")]
 iso_hdlc_checksum!(
     "avx512vl,vpclmulqdq",
     avx,
@@ -1632,7 +1632,7 @@ iso_hdlc_checksum!(
 
 // Ice Lake servers: the 512-bit ladder, and fast-crc32's `v4` loop from 1 KiB, see
 // `crate::arch::choose_iso_hdlc`
-#[cfg(all(feature = "std", target_arch = "x86_64"))]
+#[cfg(target_arch = "x86_64")]
 iso_hdlc_checksum!(
     "avx512vl,vpclmulqdq",
     avx,
@@ -1645,7 +1645,7 @@ iso_hdlc_checksum!(
 
 /// The wide ladders' bodies from a carried CRC, for the tests: the checksum entries are the
 /// only callers in the library, and they start from no CRC.
-#[cfg(all(test, feature = "std"))]
+#[cfg(test)]
 mod wide_updates {
     use super::*;
 
@@ -1659,7 +1659,7 @@ mod wide_updates {
     iso_hdlc_update!("avx512vl,vpclmulqdq", avx, w512, iso_hdlc_short_w512);
 }
 
-#[cfg(all(test, feature = "std"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::test::consts::TEST_ALL_CONFIGS;
@@ -1856,9 +1856,7 @@ mod tests {
         }
         check_iso_hdlc(128, super::wide_updates::iso_hdlc_short_w512);
         check_checksum(iso_hdlc_checksum_avx512_vpclmulqdq);
-        #[cfg(feature = "std")]
         check_checksum(iso_hdlc_checksum_avx512_spr);
-        #[cfg(feature = "std")]
         check_checksum(iso_hdlc_checksum_avx512_icl);
     }
 }

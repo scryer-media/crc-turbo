@@ -1,6 +1,6 @@
 [package]
 name = "crc-turbo"
-version = "1.13.1"
+version = "1.14.0"
 edition = "2021"
 authors = ["Don MacAskill", "NZB Man"]
 # src/combine.rs carries Zlib-licensed code; its notice is in that file.
@@ -129,7 +129,7 @@ required-features = ["cli"]
 [[bench]]
 name = "benchmark"
 harness = false
-required-features = ["std"]
+required-features = ["alloc"]
 
 [features]
 # default features
@@ -156,6 +156,11 @@ cache = [
 # Generate each built-in algorithm's 16-slice table on first use instead of storing all of them in
 # the binary. For size-constrained targets; costs one table build per algorithm on first use.
 generated-tables = ["alloc", "spin"]
+# Without `std`, on aarch64 and 32-bit arm Linux and Android, reads the CPU's features with libc's
+# `getauxval` in place of `/proc/self/auxv`, which is read without it. For a program that runs where
+# `/proc` is not available; it has to link a libc that has `getauxval`. With `std`, and on every
+# other target, it changes nothing.
+getauxval = []
 
 # the features below are deprecated, aren't in use, and will be removed in the next MAJOR version (v2)
 vpclmulqdq = [] # deprecated, VPCLMULQDQ stabilized in Rust 1.89.0

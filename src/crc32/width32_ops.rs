@@ -9,7 +9,11 @@
 //! which share nearly identical SIMD operations for folding, Barrett reduction, and
 //! small input processing.
 
-#![cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+#![cfg(any(
+    crc_turbo_arch = "x86",
+    crc_turbo_arch = "x86_64",
+    crc_turbo_arch = "aarch64"
+))]
 
 use crate::algorithm;
 use crate::consts::CRC_CHUNK_SIZE;

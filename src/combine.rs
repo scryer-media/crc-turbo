@@ -461,7 +461,7 @@ pub fn checksums(crc1: u64, crc2: u64, len2: u64, params: &CrcParams) -> u64 {
     CrcCombine::from_params(params, len2).combine(crc1, crc2)
 }
 
-#[cfg(all(test, feature = "std"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::test::consts::TEST_ALL_CONFIGS;
@@ -675,6 +675,13 @@ mod tests {
     }
 
     #[test]
+    #[cfg(any(
+        feature = "std",
+        all(
+            feature = "alloc",
+            any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64")
+        )
+    ))]
     fn every_built_in_algorithm_takes_the_table() {
         for config in TEST_ALL_CONFIGS {
             let params = config.get_params();
@@ -689,6 +696,13 @@ mod tests {
         let mut stream = Stream(0x2545_f491_4f6c_dd1d);
         let mut params = *TEST_ALL_CONFIGS[0].get_params();
         params.poly ^= 0x8; // a different field under the same name
+        #[cfg(any(
+            feature = "std",
+            all(
+                feature = "alloc",
+                any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64")
+            )
+        ))]
         assert!(powers::get(&params).is_none());
 
         for len2 in lengths(&mut stream) {

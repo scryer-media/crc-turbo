@@ -1,6 +1,6 @@
 // Copyright 2025 Don MacAskill. Licensed under MIT or Apache-2.0.
 // Future proofing for no_std support
-#![cfg_attr(not(feature = "std"), no_std)]
+#![cfg_attr(not(any(feature = "std", test)), no_std)]
 
 //! `crc-turbo`
 //! ===========
@@ -141,6 +141,34 @@
 //!
 //! Supports `no_std` environments. Use `default-features = false` in Cargo.toml.
 //!
+//! The kernels are the same as with `std`, and are chosen once, when the first CRC is computed.
+//! On x86 and x86_64 targets built with SSE2, the choice reads the CPU's features from CPUID, as
+//! it does with `std`. On aarch64 and 32-bit arm Linux and Android it reads them from the kernel,
+//! as described below. On aarch64 elsewhere, and on 32-bit x86 without SSE2 (`i586`), it knows
+//! only the features the build enabled, with `-C target-feature=+aes,+crc` for example, and on
+//! 32-bit arm elsewhere it knows of none. A program that knows its CPU has more names them once at
+//! start-up with [`assume_cpu_features`]; on Arm, [`CpuFeatures::from_id_aa64isar0`] and
+//! [`CpuFeatures::from_id_isar5`] read them out of the CPU's ID registers. Other architectures, and
+//! Cortex-M, use the table-driven implementation. So do the soft-float x86, x86_64 and aarch64
+//! targets, such as `x86_64-unknown-none` and `aarch64-unknown-none-softfloat`: their code may not
+//! use the vector registers, which every other kernel needs.
+//!
+//! On aarch64 and 32-bit arm Linux and Android, a build without `std` opens `/proc/self/auxv`,
+//! reads the CPU's features from it and closes it, with direct system calls and no libc. It does
+//! so when the kernels are chosen: once for the process, except that threads computing the first
+//! CRC at the same time on 32-bit arm may each read it. An aarch64 build that enables `aes`,
+//! `crc` and `sha3` does not open the file. Where the file cannot be opened or read, as in a
+//! sandbox that refuses it, the features the build enabled and the ones given to
+//! [`assume_cpu_features`] are used. The `getauxval` feature calls libc's `getauxval` in place of
+//! reading the file, for a program that links libc and runs where `/proc` is not available. With
+//! `std` it changes nothing.
+//!
+//! On aarch64 Linux and Android, with and without `std`, the first CRC-32/ISCSI or CRC-32/ISO-HDLC
+//! reads the first CPU's `MIDR_EL1` from sysfs, to give Arm Neoverse V2 its own plan. Without
+//! `std` it does so with direct system calls, whichever features the build enables. Threads
+//! computing that first CRC at the same time may each read it. Where the file cannot be opened or
+//! read, and on other systems, the core is unknown and the general plan runs.
+//!
 //! Note: When using this library in a `no_std` environment, the final binary must provide:
 //! - A `#[panic_handler]` (e.g., via the `panic-halt` crate)
 //! - A `#[global_allocator]` if using the `alloc` feature
@@ -207,8 +235,11 @@ use crate::crc32::consts::{
     CRC32_ISCSI, CRC32_ISO_HDLC, CRC32_JAMCRC, CRC32_MEF, CRC32_MPEG_2, CRC32_XFER,
 };
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-#[cfg(feature = "std")]
+#[cfg(any(
+    crc_turbo_arch = "x86",
+    crc_turbo_arch = "x86_64",
+    crc_turbo_arch = "aarch64"
+))]
 use crate::crc32::fusion;
 
 use crate::crc64::consts::{
@@ -224,10 +255,10 @@ use digest::InvalidBufferSize;
 #[cfg(all(
     feature = "alloc",
     any(
-        target_arch = "x86",
-        target_arch = "x86_64",
-        target_arch = "aarch64",
-        all(target_arch = "arm", feature = "std")
+        crc_turbo_arch = "x86",
+        crc_turbo_arch = "x86_64",
+        crc_turbo_arch = "aarch64",
+        crc_turbo_arm_kernels
     )
 ))]
 use crate::feature_detection::get_arch_ops;
@@ -249,7 +280,7 @@ mod cache;
 mod combine;
 pub use combine::CrcCombine;
 pub use error::CrcError;
-pub use feature_detection::TIER_ENV;
+pub use feature_detection::{assume_cpu_features, CpuFeatures, TIER_ENV};
 mod consts;
 mod crc16;
 mod crc32;
@@ -370,10 +401,10 @@ impl CrcKeysStorage {
     /// The first 23 keys, borrowed: what the fold kernels read.
     #[cfg_attr(
         not(any(
-            target_arch = "x86",
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            all(target_arch = "arm", feature = "std")
+            crc_turbo_arch = "x86",
+            crc_turbo_arch = "x86_64",
+            crc_turbo_arch = "aarch64",
+            crc_turbo_arm_kernels
         )),
         allow(dead_code)
     )]
@@ -478,17 +509,17 @@ pub struct CrcParams {
 macro_rules! calculator {
     ($alg:ident) => {{
         #[cfg(any(
-            target_arch = "x86",
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            all(target_arch = "arm", feature = "std")
+            crc_turbo_arch = "x86",
+            crc_turbo_arch = "x86_64",
+            crc_turbo_arch = "aarch64",
+            crc_turbo_arm_kernels
         ))]
         let calculator = Calculator::calculate as CalculatorFn;
         #[cfg(not(any(
-            target_arch = "x86",
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            all(target_arch = "arm", feature = "std")
+            crc_turbo_arch = "x86",
+            crc_turbo_arch = "x86_64",
+            crc_turbo_arch = "aarch64",
+            crc_turbo_arm_kernels
         )))]
         let calculator = crate::arch::software::calc::$alg as CalculatorFn;
         calculator
@@ -522,17 +553,17 @@ macro_rules! calculate {
     };
     ($alg:ident, $state:expr, $data:expr, $params:expr $(,)?) => {{
         #[cfg(any(
-            target_arch = "x86",
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            all(target_arch = "arm", feature = "std")
+            crc_turbo_arch = "x86",
+            crc_turbo_arch = "x86_64",
+            crc_turbo_arch = "aarch64",
+            crc_turbo_arm_kernels
         ))]
         let crc = Calculator::calculate($state, $data, $params);
         #[cfg(not(any(
-            target_arch = "x86",
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            all(target_arch = "arm", feature = "std")
+            crc_turbo_arch = "x86",
+            crc_turbo_arch = "x86_64",
+            crc_turbo_arch = "aarch64",
+            crc_turbo_arm_kernels
         )))]
         let crc = crate::arch::software::calc::$alg($state, $data, $params);
         crc
@@ -1444,7 +1475,10 @@ pub fn checksum_zeros_with_params(params: CrcParams, len: u64) -> u64 {
 /// - **AArch64**: `aarch64-neon-pmull-sha3` (highest) → `aarch64-neon-pmull` (baseline)
 /// - **x86_64**: `x86_64-avx512-vpclmulqdq` (highest) → `x86_64-avx512-pclmulqdq` (mid) →
 ///   `x86_64-avx2-vpclmulqdq` (VPCLMULQDQ without AVX-512) → `x86_64-sse-pclmulqdq` (baseline)
-/// - **x86**: `x86-sse-pclmulqdq` (baseline) → `software-fallback-tables` (fallback)
+/// - **x86**: `x86-avx2-vpclmulqdq` (VPCLMULQDQ with AVX2) → `x86-sse-pclmulqdq` (baseline) →
+///   `software-fallback-tables` (fallback)
+/// - **32-bit arm** (little-endian, not Cortex-M): `arm-neon-pmull-crc` (highest) →
+///   `arm-neon-pmull` or `arm-scalar-crc` → `software-fallback-tables` (fallback)
 /// - **Other architectures**: `software-fallback-tables`
 ///
 /// The tier selection is deterministic and consistent across runs on the same hardware,
@@ -1467,10 +1501,10 @@ pub fn checksum_zeros_with_params(params: CrcParams, len: u64) -> u64 {
 #[cfg(all(
     feature = "alloc",
     any(
-        target_arch = "aarch64",
-        all(target_arch = "arm", feature = "std"),
-        target_arch = "x86",
-        target_arch = "x86_64"
+        crc_turbo_arch = "aarch64",
+        crc_turbo_arm_kernels,
+        crc_turbo_arch = "x86",
+        crc_turbo_arch = "x86_64"
     )
 ))]
 pub fn get_calculator_target(_algorithm: CrcAlgorithm) -> String {
@@ -1521,20 +1555,20 @@ pub fn crc32_iscsi(data: &[u8]) -> u32 {
 pub fn crc32_iso_hdlc(data: &[u8]) -> u32 {
     // x86 jumps to the tier's checksum entry, which applies the initial value and the final
     // XOR itself.
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    #[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
     {
         arch::crc32_iso_hdlc(data) as u32
     }
 
     // aarch64 applies the final XOR in the kernel, so that this is a jump to it.
-    #[cfg(all(target_arch = "aarch64", feature = "std"))]
+    #[cfg(crc_turbo_arch = "aarch64")]
     if let Some(crc) =
         fusion::crc32_iso_hdlc::<{ CRC32_ISO_HDLC.xorout as u32 }>(CRC32_ISO_HDLC.init as u32, data)
     {
         return crc;
     }
 
-    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    #[cfg(not(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64")))]
     {
         crc32_iso_hdlc_calculator(CRC32_ISO_HDLC.init, data, page_safe!(CRC32_ISO_HDLC)) as u32
             ^ CRC32_ISO_HDLC.xorout as u32
@@ -1545,12 +1579,12 @@ pub fn crc32_iso_hdlc(data: &[u8]) -> u32 {
 /// so that `checksum` jumps to it rather than calling it and widening the result.
 #[inline(always)]
 fn crc32_iso_hdlc_checksum(data: &[u8]) -> u64 {
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    #[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
     {
         arch::crc32_iso_hdlc(data)
     }
 
-    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    #[cfg(not(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64")))]
     {
         crc32_iso_hdlc(data) as u64
     }
@@ -1579,10 +1613,10 @@ pub fn crc64_nvme(data: &[u8]) -> u64 {
 #[cfg(all(
     feature = "alloc",
     not(any(
-        target_arch = "aarch64",
-        all(target_arch = "arm", feature = "std"),
-        target_arch = "x86",
-        target_arch = "x86_64"
+        crc_turbo_arch = "aarch64",
+        crc_turbo_arm_kernels,
+        crc_turbo_arch = "x86",
+        crc_turbo_arch = "x86_64"
     ))
 ))]
 pub fn get_calculator_target(_algorithm: CrcAlgorithm) -> String {
@@ -1707,9 +1741,10 @@ fn crc32_iscsi_calculator(state: u64, data: &[u8], params: &CrcParams) -> u64 {
 fn crc32_iscsi_xorout<const XOROUT: u32>(state: u64, data: &[u8], _params: &CrcParams) -> u32 {
     // The kernel was chosen once, from the tier and the CPU's CRC32 instructions; a pinned
     // `CRC_TURBO_TIER` holds it to that tier's width.
-    #[cfg(all(
-        any(target_arch = "aarch64", target_arch = "x86_64", target_arch = "x86"),
-        feature = "std"
+    #[cfg(any(
+        crc_turbo_arch = "aarch64",
+        crc_turbo_arch = "x86_64",
+        crc_turbo_arch = "x86"
     ))]
     if let Some(crc) = fusion::crc32_iscsi::<XOROUT>(state as u32, data) {
         return crc;
@@ -1726,18 +1761,18 @@ fn crc32_iscsi_xorout<const XOROUT: u32>(state: u64, data: &[u8], _params: &CrcP
 /// so we use the traditional calculation.
 #[inline(always)]
 fn crc32_iso_hdlc_calculator(state: u64, data: &[u8], _params: &CrcParams) -> u64 {
-    #[cfg(all(target_arch = "aarch64", feature = "std"))]
+    #[cfg(crc_turbo_arch = "aarch64")]
     if let Some(crc) = fusion::crc32_iso_hdlc::<0>(state as u32, data) {
         return crc as u64;
     }
 
     // x86 takes the tier's entry built for this algorithm's constants.
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    #[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
     {
         arch::update_iso_hdlc(state as u32, data) as u64
     }
 
-    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    #[cfg(not(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64")))]
     {
         calculate!(Crc32IsoHdlc, state, data, _params)
     }
@@ -1756,10 +1791,12 @@ mod lib {
     use std::fs::{read, write};
 
     /// A reader that yields its bytes, then an interruption, then more bytes, then an error.
+    #[cfg(feature = "std")]
     struct FailingReader {
         steps: std::vec::IntoIter<std::io::Result<&'static [u8]>>,
     }
 
+    #[cfg(feature = "std")]
     impl Read for FailingReader {
         fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
             match self.steps.next() {
@@ -1774,6 +1811,7 @@ mod lib {
     }
 
     #[test]
+    #[cfg(feature = "std")]
     fn a_read_error_after_some_bytes_is_returned() {
         let reader = FailingReader {
             steps: vec![
@@ -1790,6 +1828,7 @@ mod lib {
     }
 
     #[test]
+    #[cfg(feature = "std")]
     fn an_interrupted_read_is_retried() {
         let reader = FailingReader {
             steps: vec![
@@ -1805,6 +1844,7 @@ mod lib {
     }
 
     #[test]
+    #[cfg(feature = "std")]
     fn a_zero_chunk_size_is_invalid_input() {
         assert_eq!(
             file_chunk_size(Some(0)).unwrap_err().kind(),
@@ -1820,6 +1860,7 @@ mod lib {
 
     #[test]
     #[cfg_attr(miri, ignore)] // Miri's isolation forbids opening files
+    #[cfg(feature = "std")]
     fn every_chunk_size_hashes_the_whole_file() {
         let path = "crc-check.txt";
         for chunk_size in [None, Some(1), Some(2), Some(4096), Some(usize::MAX)] {
@@ -1837,6 +1878,7 @@ mod lib {
     /// of the file.
     #[test]
     #[cfg_attr(miri, ignore)] // Miri's isolation forbids opening files
+    #[cfg(feature = "std")]
     fn a_path_that_cannot_be_read_is_an_error() {
         let dir = ".";
         assert!(checksum_file(CrcAlgorithm::Crc32IsoHdlc, dir, None).is_err());
@@ -1939,6 +1981,7 @@ mod lib {
     }
 
     #[test]
+    #[cfg(feature = "alloc")]
     fn test_get_calculator_target_format() {
         let target = get_calculator_target(CrcAlgorithm::Crc32IsoHdlc);
 
@@ -1965,6 +2008,7 @@ mod lib {
     }
 
     #[test]
+    #[cfg(feature = "alloc")]
     fn test_get_calculator_target_consistency() {
         // Multiple calls should return the same result (deterministic)
         let target1 = get_calculator_target(CrcAlgorithm::Crc32IsoHdlc);
@@ -1982,6 +2026,7 @@ mod lib {
     }
 
     #[test]
+    #[cfg(feature = "alloc")]
     fn test_get_calculator_target_uses_cached_detection() {
         // This test verifies that the function uses cached feature detection
         // by checking that multiple calls are consistent and don't perform
@@ -2176,6 +2221,7 @@ mod lib {
     /// covered by other tests.
     #[test]
     #[cfg_attr(miri, ignore)]
+    #[cfg(feature = "std")]
     fn test_checksum_file() {
         // Create a test file with repeating zeros
         let test_file_path = "test/test_crc32_hash_file.bin";
@@ -2197,6 +2243,7 @@ mod lib {
     /// covered by other tests.
     #[test]
     #[cfg_attr(miri, ignore)]
+    #[cfg(feature = "std")]
     fn test_checksum_file_with_custom_params() {
         crate::cache::clear_cache();
 
@@ -2239,6 +2286,7 @@ mod lib {
         std::fs::remove_file(test_file_path).unwrap();
     }
 
+    #[cfg(feature = "std")]
     fn check_file(params: CrcParams, file_path: &str, check: u64) {
         let result = checksum_file_with_params(params, file_path, None).unwrap();
         assert_eq!(result, check);
@@ -2248,6 +2296,7 @@ mod lib {
     /// covered by other tests.
     #[test]
     #[cfg_attr(miri, ignore)]
+    #[cfg(feature = "std")]
     fn test_writer() {
         // Create a test file with repeating zeros
         let test_file_path = "test/test_crc32_writer_file.bin";
@@ -2292,6 +2341,7 @@ mod lib {
     }
 
     #[test]
+    #[cfg(feature = "alloc")]
     fn test_digest_finalize_into() {
         for config in TEST_ALL_CONFIGS {
             let mut digest = Digest::new(config.get_algorithm());
@@ -2322,6 +2372,7 @@ mod lib {
     }
 
     #[test]
+    #[cfg(feature = "alloc")]
     fn test_digest_finalize_into_reset() {
         for config in TEST_ALL_CONFIGS {
             let mut digest = Digest::new(config.get_algorithm());
@@ -2413,6 +2464,8 @@ mod lib {
             .exclude_item("ISO_HDLC_TARGET")
             .exclude_item("ISCSI_TARGET")
             .exclude_item("CrcParams")
+            // no C function takes it: the C library is built with `std`, which detects
+            .exclude_item("CpuFeatures")
             .rename_item("Digest", "CrcTurboDigest")
             .with_style(Both)
             // generate C header

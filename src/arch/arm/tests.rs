@@ -2,14 +2,32 @@
 
 use super::{detect, update};
 use crate::arch::software;
-use crate::feature_detection::{get_arch_ops, PerformanceTier};
+use crate::feature_detection::{get_arch_ops, CpuFeatures, PerformanceTier};
 use crate::test::consts::TEST_ALL_CONFIGS;
 use crate::test::enums::AnyCrcTestConfig;
 use rand::{rng, RngExt};
 
+/// The features of the CPU the tests run on.
+fn cpu_features() -> CpuFeatures {
+    #[cfg(all(any(target_os = "linux", target_os = "android"), not(miri)))]
+    {
+        super::auxval_features()
+    }
+    #[cfg(not(all(any(target_os = "linux", target_os = "android"), not(miri))))]
+    {
+        CpuFeatures::NONE
+    }
+}
+
 /// The tiers this CPU can run, best first.
 fn tiers() -> Vec<PerformanceTier> {
-    let (pmull, crc) = detect();
+    tiers_of(cpu_features())
+}
+
+/// The tiers a CPU with `features` can run, best first.
+fn tiers_of(features: CpuFeatures) -> Vec<PerformanceTier> {
+    let pmull = features.contains(CpuFeatures::AES);
+    let crc = features.contains(CpuFeatures::CRC);
     let mut tiers = Vec::new();
     if pmull && crc {
         tiers.push(PerformanceTier::ArmNeonPmullCrc);
@@ -135,14 +153,16 @@ fn chunked_updates_equal_one_shot() {
 }
 
 #[test]
-fn dispatch_picks_the_best_tier_the_cpu_has() {
+fn dispatch_picks_the_best_tier_detection_finds() {
     let tier = get_arch_ops().get_tier();
-    let (pmull, crc) = detect();
-    eprintln!("arm dispatch: pmull {pmull} crc {crc} tier {tier:?}");
-    if std::env::var_os("CRC_TURBO_TIER").is_some() {
+    let detected = detect();
+    eprintln!("arm dispatch: detected {detected:?} tier {tier:?}");
+    if cfg!(feature = "std") && std::env::var_os("CRC_TURBO_TIER").is_some() {
         return;
     }
-    let best = tiers()
+    // The choice is made once, and read back as it was made
+    assert_eq!(get_arch_ops().get_tier(), tier);
+    let best = tiers_of(detected)
         .first()
         .copied()
         .unwrap_or(PerformanceTier::SoftwareTable);

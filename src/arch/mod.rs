@@ -6,13 +6,17 @@
 
 use crate::CrcParams;
 
-#[cfg(target_arch = "aarch64")]
+#[cfg(crc_turbo_arch = "aarch64")]
 use crate::arch::aarch64::aes::Aarch64AesOps;
 
-#[cfg(target_arch = "aarch64")]
+#[cfg(crc_turbo_arch = "aarch64")]
 use crate::arch::aarch64::aes_sha3::Aarch64AesSha3Ops;
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+#[cfg(any(
+    crc_turbo_arch = "x86",
+    crc_turbo_arch = "x86_64",
+    crc_turbo_arch = "aarch64"
+))]
 use crate::{
     algorithm,
     structs::{Width16, Width32, Width64},
@@ -21,15 +25,34 @@ use crate::{
 /// The directives that end a 32-bit arm kernel: the architecture and floating-point unit back to
 /// the target's own, so later assembly in the crate cannot use what the kernel enabled. The
 /// target features only choose the directive. A stable compiler sets none of them for arm, and
-/// then the closing unit is the narrowest, VFPv3 with 16 registers.
-#[cfg(all(target_arch = "arm", feature = "std"))]
+/// then the closing unit is the narrowest, VFPv3 with 16 registers, or none for a soft-float
+/// target.
+///
+/// The object file's build attributes record the architecture named last, profile included, and
+/// GNU ld refuses to link an A-profile object with R-profile ones, so an R-profile target goes
+/// back to its own.
+#[cfg(crc_turbo_arm_kernels)]
 macro_rules! arm_kernel_end {
     () => {
-        concat!(".arch armv7-a\n", arm_kernel_fpu!())
+        concat!(arm_kernel_arch!(), "\n", arm_kernel_fpu!())
     };
 }
 
-#[cfg(all(target_arch = "arm", feature = "std", target_feature = "neon"))]
+#[cfg(all(crc_turbo_arm_kernels, not(crc_turbo_arm_r_profile)))]
+macro_rules! arm_kernel_arch {
+    () => {
+        ".arch armv7-a"
+    };
+}
+
+#[cfg(all(crc_turbo_arm_kernels, crc_turbo_arm_r_profile))]
+macro_rules! arm_kernel_arch {
+    () => {
+        ".arch armv7-r"
+    };
+}
+
+#[cfg(all(crc_turbo_arm_kernels, target_feature = "neon"))]
 macro_rules! arm_kernel_fpu {
     () => {
         ".fpu neon"
@@ -37,8 +60,7 @@ macro_rules! arm_kernel_fpu {
 }
 
 #[cfg(all(
-    target_arch = "arm",
-    feature = "std",
+    crc_turbo_arm_kernels,
     not(target_feature = "neon"),
     target_feature = "d32"
 ))]
@@ -49,10 +71,10 @@ macro_rules! arm_kernel_fpu {
 }
 
 #[cfg(all(
-    target_arch = "arm",
-    feature = "std",
+    crc_turbo_arm_kernels,
     not(target_feature = "neon"),
-    not(target_feature = "d32")
+    not(target_feature = "d32"),
+    any(not(target_abi = "eabi"), target_os = "linux", target_os = "android")
 ))]
 macro_rules! arm_kernel_fpu {
     () => {
@@ -60,10 +82,36 @@ macro_rules! arm_kernel_fpu {
     };
 }
 
+// Outside Linux and Android, whose `eabi` targets keep the unit above, `eabi` is a soft-float
+// target, and its code has no floating-point unit to go back to
+#[cfg(all(
+    crc_turbo_arm_kernels,
+    not(target_feature = "neon"),
+    not(target_feature = "d32"),
+    target_abi = "eabi",
+    not(any(target_os = "linux", target_os = "android"))
+))]
+macro_rules! arm_kernel_fpu {
+    () => {
+        ".fpu softvfp"
+    };
+}
+
 pub mod aarch64;
-#[cfg(all(target_arch = "arm", feature = "std"))]
+#[cfg(crc_turbo_arm_kernels)]
 pub(crate) mod arm;
 pub(crate) mod clmul;
+#[cfg(all(
+    any(crc_turbo_arch = "aarch64", crc_turbo_arm_kernels),
+    any(target_os = "linux", target_os = "android"),
+    any(
+        test,
+        not(any(feature = "std", feature = "getauxval")),
+        all(crc_turbo_arch = "aarch64", not(feature = "std"))
+    ),
+    not(miri)
+))]
+pub(crate) mod linux;
 pub mod software;
 pub(crate) mod sparse;
 pub mod x86;
@@ -74,7 +122,7 @@ pub mod x86_64;
 /// # Safety
 /// May use native CPU features
 #[inline(always)]
-#[cfg(target_arch = "aarch64")]
+#[cfg(crc_turbo_arch = "aarch64")]
 pub(crate) unsafe fn update(state: u64, bytes: &[u8], params: &CrcParams) -> u64 {
     use crate::feature_detection::{get_arch_ops, ArchOpsInstance};
 
@@ -95,7 +143,7 @@ pub(crate) unsafe fn update(state: u64, bytes: &[u8], params: &CrcParams) -> u64
 macro_rules! aarch64_tier {
     ($update:ident, $fold:ident, $features:literal, $ops:ty) => {
         #[inline]
-        #[cfg(target_arch = "aarch64")]
+        #[cfg(crc_turbo_arch = "aarch64")]
         #[target_feature(enable = $features)]
         unsafe fn $update(state: u64, bytes: &[u8], params: &CrcParams, ops: $ops) -> u64 {
             if bytes.len() >= 128 {
@@ -114,7 +162,7 @@ macro_rules! aarch64_tier {
         }
 
         #[inline(never)]
-        #[cfg(target_arch = "aarch64")]
+        #[cfg(crc_turbo_arch = "aarch64")]
         #[target_feature(enable = $features)]
         unsafe fn $fold(state: u64, bytes: &[u8], params: &CrcParams, ops: $ops) -> u64 {
             // Each arm is compiled with the bit order known, as it was inlined into a caller
@@ -152,7 +200,7 @@ aarch64_tier!(
 /// The x86 tiers' body: every width, each compiled twice, once per bit order, so that the
 /// fold inlined into each arm has the order as a constant. Tested inside the fold instead,
 /// every 16-byte step branched on it and rebuilt its key pair.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 macro_rules! x86_by_order {
     ($state:expr, $bytes:expr, $params:expr, $ops:expr, $head:literal) => {{
         let (state, bytes, params, ops) = ($state, $bytes, $params, $ops);
@@ -189,16 +237,16 @@ macro_rules! x86_by_order {
 /// # Safety
 /// May use native CPU features
 #[inline(always)]
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 pub(crate) unsafe fn update(state: u64, bytes: &[u8], params: &CrcParams) -> u64 {
     use crate::feature_detection::{get_arch_ops, ArchOpsInstance};
 
     match get_arch_ops() {
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(crc_turbo_arch = "x86_64")]
         ArchOpsInstance::X86_64Avx512Vpclmulqdq(ops) => {
             update_x86_64_avx512_vpclmulqdq(state, bytes, params, *ops)
         }
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(crc_turbo_arch = "x86_64")]
         ArchOpsInstance::X86_64Avx512Pclmulqdq(ops) => {
             update_x86_64_avx512_pclmulqdq(state, bytes, params, *ops)
         }
@@ -214,13 +262,13 @@ pub(crate) unsafe fn update(state: u64, bytes: &[u8], params: &CrcParams) -> u64
 
 /// Where a tier's CRC-32/ISO-HDLC entry hands over from the fold that takes the buffer whole to
 /// the general one.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 const MID_END: usize = 4096;
 
 /// The body of a tier's CRC-32/ISO-HDLC update entry, in the published form: from 128 bytes a
 /// jump to the tier's folds, below that the short ladder in line. With `$short`, a ladder of
 /// [`crate::arch::x86::short_asm`], from 16 bytes up to `$short_end` it goes there first.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 macro_rules! x86_iso_hdlc_body {
     ($crc:expr, $bytes:expr, $mid:ident, $fold:ident, $new_ops:expr
      $(, $short:path, $short_end:expr)?) => {{
@@ -254,7 +302,7 @@ macro_rules! x86_iso_hdlc_body {
 /// fold is out of line so that the test comes before any frame is set up: with the fold's
 /// body here the plan paid for six saved registers on the way in and out, 5% to 13% of a
 /// call from 128 to 256 bytes.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 macro_rules! x86_fold_plan {
     (fold_x86_64_avx2_vpclmulqdq, $features:literal, $state:ident, $bytes:ident,
      $params:ident, $ops:ident, $ops_type:ty, $head:literal) => {{
@@ -265,7 +313,7 @@ macro_rules! x86_fold_plan {
         unsafe fn fold(state: u64, bytes: &[u8], params: &CrcParams, ops: $ops_type) -> u64 {
             x86_by_order!(state, bytes, params, ops, $head)
         }
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(crc_turbo_arch = "x86_64")]
         if ecore_generic_plan() {
             return fold_x86_64_avx2_ecore($state, $bytes, $params);
         }
@@ -279,28 +327,28 @@ macro_rules! x86_fold_plan {
 
 /// Set once, by `feature_detection::create_arch_ops`, when the CPU is one of Intel's E-core
 /// parts and its tier is `x86_64-avx2-vpclmulqdq`.
-#[cfg(target_arch = "x86_64")]
+#[cfg(crc_turbo_arch = "x86_64")]
 static ECORE_GENERIC_PLAN: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
 
-#[cfg(target_arch = "x86_64")]
-#[cfg_attr(not(all(feature = "std", not(miri))), allow(dead_code))]
+#[cfg(crc_turbo_arch = "x86_64")]
+#[cfg_attr(miri, allow(dead_code))]
 pub(crate) fn set_ecore_generic_plan() {
     ECORE_GENERIC_PLAN.store(true, core::sync::atomic::Ordering::Relaxed);
 }
 
 // A test's choice of the plan for its own thread, so that both sides of the tier's fold are
 // checked on every CPU with the tier's features, whichever of them that CPU takes.
-#[cfg(all(test, target_arch = "x86_64", feature = "std"))]
+#[cfg(all(test, crc_turbo_arch = "x86_64"))]
 thread_local! {
     static ECORE_GENERIC_PLAN_FORCED: core::cell::Cell<Option<bool>> =
         const { core::cell::Cell::new(None) };
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(crc_turbo_arch = "x86_64")]
 #[inline(always)]
 fn ecore_generic_plan() -> bool {
-    #[cfg(all(test, feature = "std"))]
+    #[cfg(test)]
     if let Some(forced) = ECORE_GENERIC_PLAN_FORCED.with(|forced| forced.get()) {
         return forced;
     }
@@ -310,7 +358,7 @@ fn ecore_generic_plan() -> bool {
 /// Below this the E-core plan takes the SSE tier's short path, 16 to 255 bytes in straight
 /// lines: on a Xeon 6731E it was ahead of the fold to 191 bytes and 6% to 9% behind it from
 /// 192 to 224.
-#[cfg(target_arch = "x86_64")]
+#[cfg(crc_turbo_arch = "x86_64")]
 const ECORE_FOLD: usize = 192;
 
 /// From here the E-core plan is the tier's 256-bit fold again, with a prefetch in its loop
@@ -318,7 +366,7 @@ const ECORE_FOLD: usize = 192;
 /// 2 KiB, 3% at 8 KiB and gone by 32 KiB, the prefetch cost nothing from here to 1 MiB, and
 /// at 16 MiB the 128-bit fold was 17% behind the plain 256-bit one for the algorithms that
 /// are not reflected.
-#[cfg(any(target_arch = "x86_64", all(target_arch = "x86", feature = "std")))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 const ECORE_FOLD_END: usize = 64 << 10;
 
 /// The `x86_64-avx2-vpclmulqdq` tier's fold on Intel's E-core parts, for buffers from 128
@@ -326,7 +374,7 @@ const ECORE_FOLD_END: usize = 64 << 10;
 /// run each 256-bit operation as two 128-bit ones, so the tier's four 256-bit registers save
 /// them nothing over eight 128-bit ones, and its entry and tail cost more: crc-turbo#13,
 /// reported by cemeyer on a Sierra Forest part.
-#[cfg(target_arch = "x86_64")]
+#[cfg(crc_turbo_arch = "x86_64")]
 #[inline(never)]
 #[target_feature(enable = "avx2,vpclmulqdq,sse4.1,pclmulqdq")]
 unsafe fn fold_x86_64_avx2_ecore(state: u64, bytes: &[u8], params: &CrcParams) -> u64 {
@@ -347,7 +395,7 @@ unsafe fn fold_x86_64_avx2_ecore(state: u64, bytes: &[u8], params: &CrcParams) -
 /// The SSE tier's fold from 128 bytes, eight 128-bit streams in eight registers, built with
 /// AVX's three-operand encoding: the same operations as [`fold_x86_sse_pclmulqdq`] without the
 /// register copies the two-operand forms need before each multiply.
-#[cfg(target_arch = "x86_64")]
+#[cfg(crc_turbo_arch = "x86_64")]
 #[inline(never)]
 #[target_feature(enable = "sse4.1,pclmulqdq,avx")]
 unsafe fn fold_x86_sse_avx(
@@ -362,7 +410,7 @@ unsafe fn fold_x86_sse_avx(
 /// The E-core plan from [`ECORE_FOLD_END`]: the tier's 256-bit fold, with a prefetch in its
 /// loop, which these cores' own prefetchers leave it needing once the buffer is past the L2.
 /// See `X86_64Avx2VpclmulqdqOps::prefetching` for what it measured.
-#[cfg(any(target_arch = "x86_64", all(target_arch = "x86", feature = "std")))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 #[inline(never)]
 #[target_feature(enable = "avx2,vpclmulqdq,sse4.1,pclmulqdq")]
 unsafe fn fold_x86_64_avx2_ecore_long(state: u64, bytes: &[u8], params: &CrcParams) -> u64 {
@@ -373,7 +421,7 @@ unsafe fn fold_x86_64_avx2_ecore_long(state: u64, bytes: &[u8], params: &CrcPara
 /// CRC-32/ISO-HDLC from [`ECORE_FOLD_END`] on the E-core parts, in its published form: the
 /// same prefetching fold, which takes the register. Out of line and returning what the
 /// checksum entry returns, so that entry reaches it by a jump.
-#[cfg(all(feature = "std", any(target_arch = "x86", target_arch = "x86_64")))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 #[inline(never)]
 #[target_feature(enable = "avx2,vpclmulqdq,sse4.1,pclmulqdq")]
 pub(crate) unsafe fn iso_hdlc_long_x86_64_avx2_ecore(crc: u32, bytes: &[u8]) -> u64 {
@@ -521,16 +569,16 @@ macro_rules! x86_iso_hdlc_tier {
 /// A CRC-32/ISO-HDLC checksum entry: the published CRC of the bytes, widened as
 /// [`crate::checksum`] returns it, so that a caller returning it there has nothing to do after
 /// the entry returns.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 type IsoHdlcChecksum = unsafe fn(&[u8]) -> u64;
 
 /// A CRC-32/ISO-HDLC update entry: the published CRC so far and the bytes, to the published CRC.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 type IsoHdlcUpdate = unsafe fn(u32, &[u8]) -> u32;
 
 /// The published form the entries work in is the register's complement, which holds only while
 /// the initial value and the final XOR are both all ones and the bits are reflected.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 const _: () = {
     let p = &crate::crc32::consts::CRC32_ISO_HDLC;
     assert!(p.init_algorithm == 0xffff_ffff && p.xorout == 0xffff_ffff && p.refin);
@@ -540,25 +588,25 @@ const _: () = {
 /// set, with a relaxed store, to an entry of the tier detection selected, and every thread
 /// that sets it sets the same one; the pointer is all it publishes. A checksum is then a load,
 /// a test and a jump to the entry, with no frame and nothing to do after it returns.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 static ISO_HDLC_CHECKSUM: core::sync::atomic::AtomicPtr<()> =
     core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
 
 /// [`ISO_HDLC_CHECKSUM`]'s update entry, chosen with it.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 static ISO_HDLC_UPDATE: core::sync::atomic::AtomicPtr<()> =
     core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
 
 /// CRC-32/ISO-HDLC's entries for the tier detection selected, and records them.
 #[cold]
 #[inline(never)]
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 fn choose_iso_hdlc() -> (IsoHdlcChecksum, IsoHdlcUpdate) {
     use crate::feature_detection::{get_arch_ops, ArchOpsInstance};
     use core::sync::atomic::Ordering;
 
     let entries: (IsoHdlcChecksum, IsoHdlcUpdate) = match get_arch_ops() {
-        #[cfg(all(feature = "std", target_arch = "x86_64"))]
+        #[cfg(crc_turbo_arch = "x86_64")]
         ArchOpsInstance::X86_64Avx512Vpclmulqdq(_)
             if crate::crc32::fusion::is_sapphire_rapids() =>
         {
@@ -567,7 +615,7 @@ fn choose_iso_hdlc() -> (IsoHdlcChecksum, IsoHdlcUpdate) {
                 iso_hdlc_x86_64_avx512_spr,
             )
         }
-        #[cfg(all(feature = "std", target_arch = "x86_64"))]
+        #[cfg(crc_turbo_arch = "x86_64")]
         ArchOpsInstance::X86_64Avx512Vpclmulqdq(_)
             if crate::crc32::fusion::is_ice_lake_server() =>
         {
@@ -576,17 +624,16 @@ fn choose_iso_hdlc() -> (IsoHdlcChecksum, IsoHdlcUpdate) {
                 iso_hdlc_x86_64_avx512_icl,
             )
         }
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(crc_turbo_arch = "x86_64")]
         ArchOpsInstance::X86_64Avx512Vpclmulqdq(_) => (
             iso_hdlc_checksum_x86_64_avx512_vpclmulqdq,
             iso_hdlc_x86_64_avx512_vpclmulqdq,
         ),
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(crc_turbo_arch = "x86_64")]
         ArchOpsInstance::X86_64Avx512Pclmulqdq(_) => (
             iso_hdlc_checksum_x86_64_avx512_pclmulqdq,
             iso_hdlc_x86_64_avx512_pclmulqdq,
         ),
-        #[cfg(all(feature = "std", any(target_arch = "x86", target_arch = "x86_64")))]
         ArchOpsInstance::X86_64Avx2Vpclmulqdq(_) if crate::crc32::fusion::is_intel_ecore() => (
             iso_hdlc_checksum_x86_64_avx2_ecore,
             iso_hdlc_x86_64_avx2_ecore,
@@ -595,7 +642,7 @@ fn choose_iso_hdlc() -> (IsoHdlcChecksum, IsoHdlcUpdate) {
             iso_hdlc_checksum_x86_64_avx2_vpclmulqdq,
             iso_hdlc_x86_64_avx2_vpclmulqdq,
         ),
-        #[cfg(all(feature = "std", target_arch = "x86_64"))]
+        #[cfg(crc_turbo_arch = "x86_64")]
         ArchOpsInstance::X86SsePclmulqdq(_)
             if sse_tier_has_avx() && crate::crc32::fusion::is_amd_family_17() =>
         {
@@ -622,18 +669,18 @@ fn choose_iso_hdlc() -> (IsoHdlcChecksum, IsoHdlcUpdate) {
 /// libdeflate build on them (1.19, the distribution package's) is 128-bit throughout; on a
 /// Xeon 6731E the 128-bit fold was ahead of libdeflate's 256-bit cascade from 256 bytes to
 /// 2 KiB, which this used to take.
-#[cfg(all(feature = "std", any(target_arch = "x86", target_arch = "x86_64")))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 use crate::arch::iso_hdlc_mid_x86_sse_avx as iso_hdlc_mid_x86_64_avx2_ecore;
 
 /// The E-core parts' checksum entry: libdeflate's 128-bit shape in assembly from 16 bytes to
 /// [`x86::iso_hdlc_ecore::ASM_END`], then the 128-bit fold to [`MID_END`] in place of the
 /// tier's mid fold, and the tier's long fold after that.
-#[cfg(all(feature = "std", any(target_arch = "x86", target_arch = "x86_64")))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 use x86::iso_hdlc_ecore::iso_hdlc_checksum_ecore as iso_hdlc_checksum_x86_64_avx2_ecore;
 
 /// [`iso_hdlc_x86_64_avx2_vpclmulqdq`] on Intel's E-core parts: the same entry, with the
 /// 128-bit fold for 256 bytes to [`MID_END`].
-#[cfg(all(feature = "std", any(target_arch = "x86", target_arch = "x86_64")))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 #[inline]
 #[target_feature(enable = "avx2,vpclmulqdq,sse4.1,pclmulqdq")]
 unsafe fn iso_hdlc_x86_64_avx2_ecore(crc: u32, bytes: &[u8]) -> u32 {
@@ -655,7 +702,7 @@ unsafe fn iso_hdlc_x86_64_avx2_ecore(crc: u32, bytes: &[u8]) -> u32 {
 /// own mid fold. On a Xeon Platinum 8488C, against libdeflate in the same run, 2 KiB went from
 /// 0.95x to 0.99x and 512 bytes from 1.06x to 1.12x; on a Xeon Platinum 8375C (Ice Lake) and an
 /// EPYC 9R14 (Zen 4) it was no faster than the tier's fold, and up to 3% slower, so they keep it.
-#[cfg(all(feature = "std", target_arch = "x86_64"))]
+#[cfg(crc_turbo_arch = "x86_64")]
 #[inline(never)]
 #[target_feature(enable = "avx512vl,avx512bw,vpclmulqdq")]
 unsafe fn iso_hdlc_mid_x86_64_avx512_spr(crc: u32, bytes: &[u8]) -> u64 {
@@ -668,7 +715,7 @@ unsafe fn iso_hdlc_mid_x86_64_avx512_spr(crc: u32, bytes: &[u8]) -> u64 {
 /// Sapphire Rapids' CRC-32/ISO-HDLC from [`MID_END`]: below [`SPR_EIGHT_END`] the 512-bit
 /// cascade with eight accumulators over 512-byte steps, libdeflate's and fast-crc32's
 /// `avx512_vpclmulqdq_crc32_v8` loop, and the tier's long fold after that.
-#[cfg(all(feature = "std", target_arch = "x86_64"))]
+#[cfg(crc_turbo_arch = "x86_64")]
 #[inline(never)]
 #[target_feature(enable = "avx512vl,avx512bw,vpclmulqdq")]
 unsafe fn iso_hdlc_fold_x86_64_avx512_spr(crc: u32, bytes: &[u8]) -> u64 {
@@ -681,17 +728,17 @@ unsafe fn iso_hdlc_fold_x86_64_avx512_spr(crc: u32, bytes: &[u8]) -> u64 {
 /// Where Sapphire Rapids' eight-accumulator cascade hands over to the tier's long fold. On the
 /// Xeon Platinum 8488C, against libdeflate in the same run, it took 4 KiB from 0.97x to 0.98x
 /// and 8 KiB from 0.97x to 1.02x, and was behind the tier's fold at 16 KiB, 0.97x to 0.99x.
-#[cfg(all(feature = "std", target_arch = "x86_64"))]
+#[cfg(crc_turbo_arch = "x86_64")]
 const SPR_EIGHT_END: usize = 16 << 10;
 
 /// Sapphire Rapids' checksum entry: the tier's ladder in line, then
 /// [`iso_hdlc_mid_x86_64_avx512_spr`] and [`iso_hdlc_fold_x86_64_avx512_spr`].
-#[cfg(all(feature = "std", target_arch = "x86_64"))]
+#[cfg(crc_turbo_arch = "x86_64")]
 use crate::arch::x86::short_asm::iso_hdlc_checksum_avx512_spr as iso_hdlc_checksum_x86_64_avx512_spr;
 
 /// [`iso_hdlc_x86_64_avx512_vpclmulqdq`] on Sapphire Rapids: the same entry, with the 512-bit
 /// cascade from 256 bytes.
-#[cfg(all(feature = "std", target_arch = "x86_64"))]
+#[cfg(crc_turbo_arch = "x86_64")]
 #[inline]
 #[target_feature(enable = "avx512vl,vpclmulqdq")]
 unsafe fn iso_hdlc_x86_64_avx512_spr(crc: u32, bytes: &[u8]) -> u32 {
@@ -710,7 +757,7 @@ unsafe fn iso_hdlc_x86_64_avx512_spr(crc: u32, bytes: &[u8]) -> u32 {
 /// [`ICL_V4_START`] up to [`MID_END`]: fast-crc32's `avx512_vpclmulqdq_crc32_v4`, four 512-bit
 /// accumulators over 256-byte steps, with its loop in `v4`'s own instruction order as inline
 /// assembly, [`x86_64::iso_hdlc_fold512`]. Below that the tier's own mid fold.
-#[cfg(all(feature = "std", target_arch = "x86_64"))]
+#[cfg(crc_turbo_arch = "x86_64")]
 #[inline(never)]
 #[target_feature(enable = "avx512vl,avx512bw,vpclmulqdq")]
 unsafe fn iso_hdlc_mid_x86_64_avx512_icl(crc: u32, bytes: &[u8]) -> u64 {
@@ -721,17 +768,17 @@ unsafe fn iso_hdlc_mid_x86_64_avx512_icl(crc: u32, bytes: &[u8]) -> u64 {
 }
 
 /// Where Ice Lake servers' CRC-32/ISO-HDLC hands over from the tier's mid fold to `v4`'s loop.
-#[cfg(all(feature = "std", target_arch = "x86_64"))]
+#[cfg(crc_turbo_arch = "x86_64")]
 const ICL_V4_START: usize = 1024;
 
 /// Ice Lake servers' checksum entry: the tier's ladder in line, then
 /// [`iso_hdlc_mid_x86_64_avx512_icl`] and the tier's long fold.
-#[cfg(all(feature = "std", target_arch = "x86_64"))]
+#[cfg(crc_turbo_arch = "x86_64")]
 use crate::arch::x86::short_asm::iso_hdlc_checksum_avx512_icl as iso_hdlc_checksum_x86_64_avx512_icl;
 
 /// [`iso_hdlc_x86_64_avx512_vpclmulqdq`] on Ice Lake servers: the same entry, with `v4`'s loop
 /// from [`ICL_V4_START`].
-#[cfg(all(feature = "std", target_arch = "x86_64"))]
+#[cfg(crc_turbo_arch = "x86_64")]
 #[inline]
 #[target_feature(enable = "avx512vl,vpclmulqdq")]
 unsafe fn iso_hdlc_x86_64_avx512_icl(crc: u32, bytes: &[u8]) -> u32 {
@@ -749,7 +796,7 @@ unsafe fn iso_hdlc_x86_64_avx512_icl(crc: u32, bytes: &[u8]) -> u32 {
 /// AMD family 0x17's (Zen 2's) checksum entry on the SSE tier with AVX: the E-core parts'
 /// assembly of libdeflate's `crc32_pclmul_avx` from 16 bytes up to 1 KiB, built with the AVX
 /// this tier has, see [`x86::iso_hdlc_ecore::iso_hdlc_checksum_zen2`].
-#[cfg(all(feature = "std", target_arch = "x86_64"))]
+#[cfg(crc_turbo_arch = "x86_64")]
 use x86::iso_hdlc_ecore::iso_hdlc_checksum_zen2 as iso_hdlc_checksum_x86_64_zen2;
 
 /// Whether a CPU on the SSE tier has AVX, so that CRC-32/ISO-HDLC takes the SSE tier's entries
@@ -757,27 +804,20 @@ use x86::iso_hdlc_ecore::iso_hdlc_checksum_zen2 as iso_hdlc_checksum_x86_64_zen2
 /// copies that the two-operand forms need before each multiply. The CPUs that land on the SSE
 /// tier with AVX are those with AVX2 or AVX but no VPCLMULQDQ, such as a Xeon E5-2666 v3 or an
 /// EPYC 7R32; libdeflate takes its AVX build of the same fold on them.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 fn sse_tier_has_avx() -> bool {
-    #[cfg(feature = "std")]
-    {
-        std::arch::is_x86_feature_detected!("avx")
-    }
-    #[cfg(not(feature = "std"))]
-    {
-        cfg!(target_feature = "avx")
-    }
+    crate::feature_detection::x86_detected!("avx")
 }
 
 /// CRC-32/ISO-HDLC through the table-driven software path, in the entries' published form.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 unsafe fn iso_hdlc_software(crc: u32, bytes: &[u8]) -> u32 {
     !(crate::arch::software::update((!crc) as u64, bytes, &crate::crc32::consts::CRC32_ISO_HDLC)
         as u32)
 }
 
 /// [`iso_hdlc_software`] from no CRC.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 unsafe fn iso_hdlc_checksum_software(bytes: &[u8]) -> u64 {
     iso_hdlc_software(0, bytes) as u64
 }
@@ -789,7 +829,7 @@ unsafe fn iso_hdlc_checksum_software(bytes: &[u8]) -> u64 {
 /// branches on them, which a short buffer pays for in full. What a caller inlines is a load of
 /// the entry and a jump to it; the first call chooses it out of line.
 #[inline(always)]
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 pub(crate) fn crc32_iso_hdlc(bytes: &[u8]) -> u64 {
     let entry = ISO_HDLC_CHECKSUM.load(core::sync::atomic::Ordering::Relaxed);
     if entry.is_null() {
@@ -803,7 +843,7 @@ pub(crate) fn crc32_iso_hdlc(bytes: &[u8]) -> u64 {
 /// [`crc32_iso_hdlc`] for the first call.
 #[cold]
 #[inline(never)]
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 fn crc32_iso_hdlc_first(bytes: &[u8]) -> u64 {
     // SAFETY: the entry is the one for the tier detection selected
     unsafe { choose_iso_hdlc().0(bytes) }
@@ -811,7 +851,7 @@ fn crc32_iso_hdlc_first(bytes: &[u8]) -> u64 {
 
 /// [`update`] for CRC-32/ISO-HDLC: `state` is the register, as [`update`] takes it.
 #[inline(always)]
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 pub(crate) fn update_iso_hdlc(state: u32, bytes: &[u8]) -> u32 {
     let entry = ISO_HDLC_UPDATE.load(core::sync::atomic::Ordering::Relaxed);
     let entry = if entry.is_null() {
@@ -825,7 +865,7 @@ pub(crate) fn update_iso_hdlc(state: u32, bytes: &[u8]) -> u32 {
 }
 
 x86_tier!(
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    #[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
     update_x86_sse_pclmulqdq,
     fold_x86_sse_pclmulqdq,
     iso_hdlc_x86_sse_pclmulqdq,
@@ -844,7 +884,7 @@ x86_tier!(
     iso_hdlc_checksum_sse
 );
 x86_iso_hdlc_tier!(
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    #[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
     iso_hdlc_x86_sse_avx,
     iso_hdlc_checksum_x86_sse_avx,
     iso_hdlc_mid_x86_sse_avx,
@@ -859,7 +899,7 @@ x86_iso_hdlc_tier!(
     iso_hdlc_checksum_avx
 );
 x86_tier!(
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(crc_turbo_arch = "x86_64")]
     update_x86_64_avx512_pclmulqdq,
     fold_x86_64_avx512_pclmulqdq,
     iso_hdlc_x86_64_avx512_pclmulqdq,
@@ -878,7 +918,7 @@ x86_tier!(
     iso_hdlc_checksum_avx512_pclmulqdq
 );
 x86_tier!(
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(crc_turbo_arch = "x86_64")]
     update_x86_64_avx512_vpclmulqdq,
     fold_x86_64_avx512_vpclmulqdq,
     iso_hdlc_x86_64_avx512_vpclmulqdq,
@@ -897,7 +937,7 @@ x86_tier!(
     iso_hdlc_checksum_avx512_vpclmulqdq
 );
 x86_tier!(
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    #[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
     update_x86_64_avx2_vpclmulqdq,
     fold_x86_64_avx2_vpclmulqdq,
     iso_hdlc_x86_64_avx2_vpclmulqdq,
@@ -921,7 +961,7 @@ x86_tier!(
 /// # Safety
 /// May use native CPU features
 #[inline(always)]
-#[cfg(all(target_arch = "arm", feature = "std"))]
+#[cfg(crc_turbo_arm_kernels)]
 pub(crate) unsafe fn update(state: u64, bytes: &[u8], params: &CrcParams) -> u64 {
     arm::update(
         crate::feature_detection::get_arch_ops().get_tier(),
@@ -933,10 +973,10 @@ pub(crate) unsafe fn update(state: u64, bytes: &[u8], params: &CrcParams) -> u64
 
 #[inline(always)]
 #[cfg(all(
-    not(target_arch = "x86"),
-    not(target_arch = "x86_64"),
-    not(target_arch = "aarch64"),
-    not(all(target_arch = "arm", feature = "std"))
+    not(crc_turbo_arch = "x86"),
+    not(crc_turbo_arch = "x86_64"),
+    not(crc_turbo_arch = "aarch64"),
+    not(crc_turbo_arm_kernels)
 ))]
 pub(crate) unsafe fn update(state: u64, bytes: &[u8], params: &CrcParams) -> u64 {
     crate::arch::software::update(state, bytes, params)
@@ -1197,7 +1237,7 @@ mod tests {
     /// Checks one forced x86 tier against the table-driven software implementation: every
     /// algorithm, both bit orders, across the short paths, the fold loop, the stream collapse
     /// and the unaligned head and tail, from the init state and a carried state.
-    #[cfg(all(any(target_arch = "x86", target_arch = "x86_64"), feature = "std"))]
+    #[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
     fn check_x86_tier_matches_software(tier: impl Fn(u64, &[u8], &CrcParams) -> u64) {
         // Long enough for the buffers that are split at a 64-byte boundary first
         const LONG: usize = 64 << 10;
@@ -1242,7 +1282,6 @@ mod tests {
         ($(#[$cfg:meta])* $test:ident, $update:ident, $iso_hdlc:ident, $iso_hdlc_checksum:ident,
          $ops:expr, [$($feature:tt),+]) => {
             #[test]
-            #[cfg(feature = "std")]
             $(#[$cfg])*
             #[cfg_attr(miri, ignore)]
             fn $test() {
@@ -1265,7 +1304,7 @@ mod tests {
     /// A tier's CRC-32/ISO-HDLC entries against the software path, at every length below the
     /// fold and the fold's boundaries above it, from four starts: the update entry, taking and
     /// returning the register, from the init state and a carried state, and the checksum entry.
-    #[cfg(all(any(target_arch = "x86", target_arch = "x86_64"), feature = "std"))]
+    #[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
     fn check_iso_hdlc_matches_software(
         tier: impl Fn(u32, &[u8]) -> u32,
         checksum: impl Fn(&[u8]) -> u64,
@@ -1303,7 +1342,7 @@ mod tests {
     }
 
     x86_tier_test!(
-        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+        #[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
         test_sse_pclmulqdq_tier_matches_software,
         update_x86_sse_pclmulqdq,
         iso_hdlc_x86_sse_pclmulqdq,
@@ -1314,7 +1353,7 @@ mod tests {
     /// The SSE tier's CRC-32/ISO-HDLC entries built with AVX's encoding, forced on any CPU with
     /// AVX.
     #[test]
-    #[cfg(all(any(target_arch = "x86", target_arch = "x86_64"), feature = "std"))]
+    #[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
     #[cfg_attr(miri, ignore)]
     fn test_sse_avx_iso_hdlc_matches_software() {
         if !(is_x86_feature_detected!("sse4.1")
@@ -1333,7 +1372,7 @@ mod tests {
     /// The E-core parts' CRC-32/ISO-HDLC entries on the `x86_64-avx2-vpclmulqdq` tier, forced on
     /// any CPU with its features, against the table-driven software path.
     #[test]
-    #[cfg(all(feature = "std", any(target_arch = "x86", target_arch = "x86_64")))]
+    #[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
     #[cfg_attr(miri, ignore)]
     fn test_avx2_ecore_iso_hdlc_matches_software() {
         if !(is_x86_feature_detected!("avx2")
@@ -1355,7 +1394,7 @@ mod tests {
     /// Sapphire Rapids' CRC-32/ISO-HDLC entries on the `x86_64-avx512-vpclmulqdq` tier, forced
     /// on any CPU with its features, against the table-driven software path.
     #[test]
-    #[cfg(all(target_arch = "x86_64", feature = "std"))]
+    #[cfg(crc_turbo_arch = "x86_64")]
     #[cfg_attr(miri, ignore)]
     fn test_avx512_spr_iso_hdlc_tier_matches_software() {
         if !(is_x86_feature_detected!("avx512vl")
@@ -1374,7 +1413,7 @@ mod tests {
     }
 
     x86_tier_test!(
-        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+        #[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
         test_avx2_vpclmulqdq_tier_matches_software,
         update_x86_64_avx2_vpclmulqdq,
         iso_hdlc_x86_64_avx2_vpclmulqdq,
@@ -1386,7 +1425,7 @@ mod tests {
     /// tier's features, against the table-driven software path over every algorithm: the
     /// tier's entry with the plan on and then off, whichever the CPU would take.
     #[test]
-    #[cfg(all(target_arch = "x86_64", feature = "std"))]
+    #[cfg(crc_turbo_arch = "x86_64")]
     #[cfg_attr(miri, ignore)]
     fn test_avx2_ecore_tier_matches_software() {
         if !(is_x86_feature_detected!("avx2")
@@ -1416,7 +1455,7 @@ mod tests {
     /// The 128-bit fold in the AVX encoding, forced on any CPU with AVX: the plan above needs
     /// VPCLMULQDQ to be called at all, which fewer CPUs have.
     #[test]
-    #[cfg(all(target_arch = "x86_64", feature = "std"))]
+    #[cfg(crc_turbo_arch = "x86_64")]
     #[cfg_attr(miri, ignore)]
     fn test_sse_avx_fold_matches_software() {
         if !(is_x86_feature_detected!("sse4.1")
@@ -1446,7 +1485,7 @@ mod tests {
     }
 
     x86_tier_test!(
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(crc_turbo_arch = "x86_64")]
         test_avx512_pclmulqdq_tier_matches_software,
         update_x86_64_avx512_pclmulqdq,
         iso_hdlc_x86_64_avx512_pclmulqdq,
@@ -1455,7 +1494,7 @@ mod tests {
         ["avx512vl", "pclmulqdq"]
     );
     x86_tier_test!(
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(crc_turbo_arch = "x86_64")]
         test_avx512_vpclmulqdq_tier_matches_software,
         update_x86_64_avx512_vpclmulqdq,
         iso_hdlc_x86_64_avx512_vpclmulqdq,
@@ -1507,7 +1546,7 @@ mod tests {
     /// The split-buffer cutoff is chosen per target: Apple's cores keep the unaligned fold to
     /// 256 KiB, other aarch64 parts split a buffer from 64 KiB.
     #[test]
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(crc_turbo_arch = "aarch64")]
     fn test_aarch64_unaligned_fold_end_per_vendor() {
         let want = if cfg!(target_vendor = "apple") {
             256 << 10
@@ -1524,7 +1563,7 @@ mod tests {
     /// `UNALIGNED_FOLD_END`, from an aligned and an unaligned start, take the unaligned fold and
     /// the split buffer.
     #[test]
-    #[cfg(all(target_arch = "aarch64", feature = "std"))]
+    #[cfg(crc_turbo_arch = "aarch64")]
     #[cfg_attr(miri, ignore)]
     fn test_aarch64_tiers_match_software() {
         if !std::arch::is_aarch64_feature_detected!("aes") {

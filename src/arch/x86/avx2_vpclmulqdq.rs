@@ -44,7 +44,6 @@ impl X86_64Avx2VpclmulqdqOps {
     }
 }
 
-#[cfg(any(target_arch = "x86_64", all(target_arch = "x86", feature = "std")))]
 impl X86_64Avx2VpclmulqdqOps<true> {
     /// The same fold with a software prefetch in its loop, for Intel's E-core parts, whose
     /// hardware prefetchers do not keep up with it past the L2: on a Xeon 6731E it cost

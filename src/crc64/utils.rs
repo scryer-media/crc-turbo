@@ -1,6 +1,10 @@
 // Copyright 2025 Don MacAskill. Licensed under MIT or Apache-2.0.
 
-#![cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+#![cfg(any(
+    crc_turbo_arch = "x86",
+    crc_turbo_arch = "x86_64",
+    crc_turbo_arch = "aarch64"
+))]
 
 // SIMD intrinsics for debug printing (std only)
 #[cfg(all(feature = "std", target_arch = "aarch64"))]

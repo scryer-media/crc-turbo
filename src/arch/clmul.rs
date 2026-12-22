@@ -11,24 +11,24 @@
 /// uninhabited and `detect` is always `None`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg(any(
-    target_arch = "x86_64",
-    target_arch = "aarch64",
-    all(target_arch = "arm", feature = "std")
+    crc_turbo_arch = "x86_64",
+    crc_turbo_arch = "aarch64",
+    crc_turbo_arm_kernels
 ))]
 pub(crate) struct Clmul(());
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg(not(any(
-    target_arch = "x86_64",
-    target_arch = "aarch64",
-    all(target_arch = "arm", feature = "std")
+    crc_turbo_arch = "x86_64",
+    crc_turbo_arch = "aarch64",
+    crc_turbo_arm_kernels
 )))]
 pub(crate) enum Clmul {}
 
 #[cfg(not(any(
-    target_arch = "x86_64",
-    target_arch = "aarch64",
-    all(target_arch = "arm", feature = "std")
+    crc_turbo_arch = "x86_64",
+    crc_turbo_arch = "aarch64",
+    crc_turbo_arm_kernels
 )))]
 impl Clmul {
     #[inline]
@@ -43,9 +43,9 @@ impl Clmul {
 }
 
 #[cfg(any(
-    target_arch = "x86_64",
-    target_arch = "aarch64",
-    all(target_arch = "arm", feature = "std")
+    crc_turbo_arch = "x86_64",
+    crc_turbo_arch = "aarch64",
+    crc_turbo_arm_kernels
 ))]
 impl Clmul {
     /// `Some` when the selected tier has the instruction.
@@ -61,7 +61,7 @@ impl Clmul {
         match get_arch_ops().get_tier() {
             PerformanceTier::SoftwareTable => None,
             // the arm tier with the CRC32 instructions alone has no PMULL
-            #[cfg(target_arch = "arm")]
+            #[cfg(crc_turbo_arm_kernels)]
             PerformanceTier::ArmCrc => None,
             _ => Some(Self(())),
         }
@@ -73,12 +73,12 @@ impl Clmul {
     pub(crate) fn mul_mod(self, a: u64, b: u64, poly: u64, mu: u64, width: u8) -> u64 {
         // SAFETY: `self` exists only when the tier selected after detection has the instruction
         // `mul_mod_clmul` is compiled for.
-        #[cfg(not(target_arch = "arm"))]
+        #[cfg(not(crc_turbo_arm_kernels))]
         unsafe {
             mul_mod_clmul(a, b, poly, mu, width)
         }
         // SAFETY: as above; every arm tier `detect` admits has NEON and PMULL.
-        #[cfg(target_arch = "arm")]
+        #[cfg(crc_turbo_arm_kernels)]
         unsafe {
             mul_mod_arm(a, b, poly, mu, u32::from(width))
         }
@@ -89,7 +89,7 @@ impl Clmul {
 ///
 /// # Safety
 /// The CPU must support PCLMULQDQ.
-#[cfg(target_arch = "x86_64")]
+#[cfg(crc_turbo_arch = "x86_64")]
 #[inline]
 #[target_feature(enable = "pclmulqdq,sse2")]
 unsafe fn clmul(a: u64, b: u64) -> u128 {
@@ -106,7 +106,7 @@ unsafe fn clmul(a: u64, b: u64) -> u128 {
 ///
 /// # Safety
 /// The CPU must support PMULL (the `aes` feature).
-#[cfg(target_arch = "aarch64")]
+#[cfg(crc_turbo_arch = "aarch64")]
 #[inline]
 #[target_feature(enable = "aes")]
 unsafe fn clmul(a: u64, b: u64) -> u128 {
@@ -123,10 +123,10 @@ unsafe fn clmul(a: u64, b: u64) -> u128 {
 ///
 /// # Safety
 /// The CPU must support the carry-less multiply `clmul` is compiled for.
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[cfg(any(crc_turbo_arch = "x86_64", crc_turbo_arch = "aarch64"))]
 #[inline]
-#[cfg_attr(target_arch = "x86_64", target_feature(enable = "pclmulqdq,sse2"))]
-#[cfg_attr(target_arch = "aarch64", target_feature(enable = "aes"))]
+#[cfg_attr(crc_turbo_arch = "x86_64", target_feature(enable = "pclmulqdq,sse2"))]
+#[cfg_attr(crc_turbo_arch = "aarch64", target_feature(enable = "aes"))]
 unsafe fn mul_mod_clmul(a: u64, b: u64, poly: u64, mu: u64, width: u8) -> u64 {
     let mask = u64::MAX >> (64 - u32::from(width));
     let width = u32::from(width);
@@ -147,7 +147,7 @@ unsafe fn mul_mod_clmul(a: u64, b: u64, poly: u64, mu: u64, width: u8) -> u64 {
 ///
 /// # Safety
 /// The CPU must have NEON and PMULL.
-#[cfg(all(target_arch = "arm", feature = "std"))]
+#[cfg(crc_turbo_arm_kernels)]
 #[unsafe(naked)]
 unsafe extern "C" fn mul_mod_arm(a: u64, b: u64, poly: u64, mu: u64, width: u32) -> u64 {
     core::arch::naked_asm!(

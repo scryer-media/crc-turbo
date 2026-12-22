@@ -423,10 +423,10 @@ macro_rules! const_kernel {
 #[allow(non_snake_case)]
 #[cfg_attr(
     any(
-        target_arch = "x86",
-        target_arch = "x86_64",
-        target_arch = "aarch64",
-        all(target_arch = "arm", feature = "std")
+        crc_turbo_arch = "x86",
+        crc_turbo_arch = "x86_64",
+        crc_turbo_arch = "aarch64",
+        crc_turbo_arm_kernels
     ),
     allow(dead_code)
 )]
@@ -546,12 +546,17 @@ pub(crate) fn update_sparse(
 }
 
 /// The number of tables each width's custom-table cache holds, CRC-16, CRC-32 and CRC-64.
-#[cfg(all(test, feature = "std"))]
-pub(crate) fn cached_custom_tables() -> [usize; 3] {
+#[cfg(all(test, any(feature = "std", feature = "cache")))]
+fn cached_custom_tables() -> [usize; 3] {
+    #[cfg(feature = "std")]
     fn len<K, V>(cache: &OnceLock<Mutex<HashMap<K, V>>>) -> usize {
         cache
             .get()
             .map_or(0, |cache| cache.lock().map_or(0, |cache| cache.len()))
+    }
+    #[cfg(not(feature = "std"))]
+    fn len<K, V>(cache: &Once<Mutex<HashMap<K, V>>>) -> usize {
+        cache.get().map_or(0, |cache| cache.lock().len())
     }
     [
         len(&CUSTOM_CRC16_CACHE),
@@ -1453,6 +1458,7 @@ mod table_tests {
     }
 
     #[test]
+    #[cfg(feature = "alloc")]
     fn custom_parameters_have_no_built_in_table() {
         assert!(builtin_table_u16(CrcAlgorithm::CrcCustom).is_none());
         assert!(builtin_table_u32(CrcAlgorithm::CrcCustom).is_none());
@@ -1460,6 +1466,7 @@ mod table_tests {
     }
 
     /// The table path's result for custom parameters, through a table built from scratch.
+    #[cfg(feature = "alloc")]
     fn table_reference(state: u64, data: &[u8], params: &CrcParams) -> u64 {
         match params.width {
             16 => native_update_u16(
@@ -1487,6 +1494,7 @@ mod table_tests {
     /// computes what the table path does: every catalogued algorithm's parameters, both bit
     /// orders, from the initial state and from a carried one.
     #[test]
+    #[cfg(feature = "alloc")]
     fn the_allocation_free_custom_path_matches_the_table_path() {
         use rand::{rng, RngExt};
         let mut data = [0u8; 300];
@@ -1533,7 +1541,7 @@ mod table_tests {
     /// for the polynomial and bit order. Other tests fill the cache concurrently, so a missing
     /// entry is accepted only when the cache is full.
     #[test]
-    #[cfg(feature = "std")]
+    #[cfg(any(feature = "std", feature = "cache"))]
     fn the_custom_table_cache_ignores_init_xorout_and_check() {
         // A polynomial no other test uses.
         let poly = 0x3d65_u64 ^ 0x4000;
@@ -1545,14 +1553,17 @@ mod table_tests {
                 table_reference(params.init_algorithm, data, &params)
             );
         }
-        let entries = CUSTOM_CRC16_CACHE
+        let cache = CUSTOM_CRC16_CACHE
             .get()
             .expect("the CRC-16 cache was used")
-            .lock()
-            .unwrap()
+            .lock();
+        #[cfg(feature = "std")]
+        let cache = cache.unwrap();
+        let entries = cache
             .keys()
             .filter(|(cached, _)| *cached as u64 == poly)
             .count();
+        drop(cache);
         assert!(
             entries == 1 || cached_custom_tables()[0] >= MAX_CACHED_CUSTOM_TABLES,
             "{entries} tables cached for one polynomial"
@@ -1563,7 +1574,7 @@ mod table_tests {
     /// still give the table path's results. Other tests may use the cache at the same time, so
     /// only the bound is asserted.
     #[test]
-    #[cfg(feature = "std")]
+    #[cfg(any(feature = "std", feature = "cache"))]
     fn the_custom_table_cache_stops_growing_at_its_cap() {
         let data = b"123456789abcdefghij";
         let count = MAX_CACHED_CUSTOM_TABLES + if cfg!(miri) { 2 } else { 16 };

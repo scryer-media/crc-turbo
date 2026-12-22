@@ -192,6 +192,54 @@ jobs:
       - name: Test default features
         run: cargo test --locked --no-fail-fast
 
+  # The unit suite with the `std` feature off, on the runners whose tiers it
+  # reaches: x86_64 finds its features with CPUID, aarch64 Linux reads them
+  # from /proc/self/auxv, and aarch64 macOS takes the ones the build enables,
+  # which Apple's target does by default. A second aarch64 Linux lane has the
+  # build enable them too. It leaves SHA3 out: the compiler may use an enabled
+  # feature anywhere, and a runner CPU without it would die on an illegal
+  # instruction. macOS covers the SHA3 tier.
+  test-no-std:
+    name: test-no-std-${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-26.04
+            rustflags: ""
+          - platform: linux-aarch64
+            runner: ubuntu-26.04-arm
+            rustflags: ""
+          - platform: linux-aarch64-build-features
+            runner: ubuntu-26.04-arm
+            rustflags: "-C target-feature=+crc,+aes"
+          - platform: macos-aarch64
+            runner: macos-15
+            rustflags: ""
+          - platform: macos-x86_64
+            runner: macos-15-intel
+            rustflags: ""
+    env:
+      RUSTFLAGS: ${{ matrix.rustflags }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Test without std
+        run: cargo test --locked --no-default-features --lib --no-fail-fast
+      - name: Test alloc without std
+        run: cargo test --locked --no-default-features --features alloc --lib --no-fail-fast
+      - name: Test cache and generated tables without std
+        run: cargo test --locked --no-default-features --features cache,generated-tables --lib --no-fail-fast
+      - name: Integration tests without std
+        run: cargo test --locked --no-default-features --features alloc --test assume_cpu_features --test no_alloc_tests --test no_std_tests
+
   # 32-bit x86 on Linux runs natively on the x86_64 runner with the multilib
   # toolchain; upstream ran the same targets through cross.
   test-x86-linux:
@@ -216,6 +264,45 @@ jobs:
         run: cargo run --locked --features cli --bin arch-check --target ${{ matrix.target }}
       - name: Test
         run: cargo test --locked --all-features --target ${{ matrix.target }} --no-fail-fast
+      # i686 finds its features with CPUID; i586 is built without SSE2 and
+      # takes only the ones the build enables.
+      - name: Test without std
+        run: cargo test --locked --no-default-features --lib --target ${{ matrix.target }} --no-fail-fast
+
+  # 32-bit ARM runs natively on the aarch64 runner, whose CPU and kernel run
+  # AArch32 programs, so the NEON, PMULL and CRC32 kernels execute on the
+  # hardware. The musl target links statically with the linker rustup ships,
+  # which leaves the runner without a 32-bit C toolchain or C library to
+  # install.
+  test-arm-linux:
+    name: test-armv7-unknown-linux-musleabihf
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 60
+    env:
+      TARGET: armv7-unknown-linux-musleabihf
+      CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUSTFLAGS: -C linker-flavor=ld.lld -C linker=rust-lld -C link-self-contained=yes
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: armv7-unknown-linux-musleabihf
+      - name: Which tier this target gets
+        run: cargo run --locked --features cli --bin arch-check --target "$TARGET"
+      - name: Test
+        run: cargo test --locked --all-features --lib --bins --tests --target "$TARGET" --no-fail-fast
+      # Without std the tier comes from /proc/self/auxv.
+      - name: Test without std
+        run: cargo test --locked --no-default-features --lib --target "$TARGET" --no-fail-fast
+      - name: Test alloc without std
+        run: cargo test --locked --no-default-features --features alloc --lib --target "$TARGET" --no-fail-fast
+      # With the getauxval feature it comes from the C library.
+      - name: Test getauxval without std
+        run: cargo test --locked --no-default-features --features getauxval --lib --target "$TARGET" --no-fail-fast
+      - name: Integration tests without std
+        run: cargo test --locked --no-default-features --features alloc --test assume_cpu_features --test no_alloc_tests --test no_std_tests --target "$TARGET"
 
   test-x86-windows:
     name: test-i686-pc-windows-msvc
@@ -316,6 +403,15 @@ jobs:
           - thumbv7em-none-eabihf # ARM Cortex-M4F/M7F
           - thumbv8m.main-none-eabihf # ARM Cortex-M33/M35P
           - riscv32imac-unknown-none-elf # RISC-V 32-bit
+          - x86_64-unknown-none # bare-metal x86_64, soft-float, tables only
+          - x86_64-unknown-uefi # UEFI, soft-float, tables only
+          - aarch64-unknown-none # bare-metal ARMv8-A
+          - aarch64-unknown-none-softfloat # bare-metal ARMv8-A, tables only
+          - armv7a-none-eabi # bare-metal ARMv7-A
+          - armv7r-none-eabihf # ARM Cortex-R4F/R5F/R7F
+          - armv8r-none-eabihf # ARM Cortex-R52
+          - armv7-unknown-linux-gnueabihf # 32-bit ARM Linux, features from the kernel
+          - aarch64-unknown-linux-gnu # aarch64 Linux, features from the kernel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -324,16 +420,40 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: ${{ matrix.target }}
+      # Built, not checked: a check does not generate code, so it passes on a
+      # kernel the compiler cannot generate for the target.
       - name: no_std, no features
-        run: cargo check --locked --target ${{ matrix.target }} --no-default-features --lib
+        run: cargo build --locked --target ${{ matrix.target }} --no-default-features --lib
+      # The release profile's LTO would leave code generation to the final
+      # program, which a library build does not have.
+      - name: no_std, optimized
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+        run: cargo build --locked --release --target ${{ matrix.target }} --no-default-features --lib
       - name: no_std with the panic handler
-        run: cargo check --locked --target ${{ matrix.target }} --no-default-features --features panic-handler --lib
+        run: cargo build --locked --target ${{ matrix.target }} --no-default-features --features panic-handler --lib
       - name: no_std with alloc
-        run: cargo check --locked --target ${{ matrix.target }} --no-default-features --features alloc,panic-handler --lib
+        run: cargo build --locked --target ${{ matrix.target }} --no-default-features --features alloc,panic-handler --lib
       - name: no_std with cache
-        run: cargo check --locked --target ${{ matrix.target }} --no-default-features --features cache,panic-handler --lib
+        run: cargo build --locked --target ${{ matrix.target }} --no-default-features --features cache,panic-handler --lib
       - name: no_std with generated tables
-        run: cargo check --locked --target ${{ matrix.target }} --no-default-features --features generated-tables,panic-handler --lib
+        run: cargo build --locked --target ${{ matrix.target }} --no-default-features --features generated-tables,panic-handler --lib
+      - name: no_std with getauxval
+        if: contains(matrix.target, '-linux-')
+        run: cargo build --locked --target ${{ matrix.target }} --lib --no-default-features --features getauxval
+      # The CPU features the build names leave this target soft-float, so it
+      # still builds without the SIMD kernels.
+      - name: no_std with SSE features enabled by the build
+        if: matrix.target == 'x86_64-unknown-none'
+        env:
+          RUSTFLAGS: -C target-feature=+sse4.2,+pclmulqdq
+        run: cargo build --locked --target ${{ matrix.target }} --no-default-features --lib
+      # Here they select a tier when the crate is compiled.
+      - name: no_std with the SHA3 tier enabled by the build
+        if: matrix.target == 'aarch64-unknown-none'
+        env:
+          RUSTFLAGS: -C target-feature=+crc,+aes,+sha3
+        run: cargo build --locked --target ${{ matrix.target }} --no-default-features --lib
       - name: no_std tests (on the host)
         run: cargo test --locked --test no_std_tests
 
@@ -542,11 +662,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: ${{ steps.msrv.outputs.version }}
-          targets: thumbv7em-none-eabihf, wasm32-unknown-unknown
+          targets: thumbv7em-none-eabihf, wasm32-unknown-unknown, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu
       - name: The crate and its CLI tools
         run: cargo "+$MSRV" check --locked --all-features
       - name: no_std
         run: cargo "+$MSRV" check --locked --lib --no-default-features --features cache --target thumbv7em-none-eabihf
+      - name: no_std, the x86_64 kernels
+        run: cargo "+$MSRV" check --locked --lib --no-default-features --target x86_64-unknown-linux-gnu
+      - name: no_std, the aarch64 kernels
+        run: cargo "+$MSRV" check --locked --lib --no-default-features --target aarch64-unknown-linux-gnu
       - name: WASM
         run: cargo "+$MSRV" check --locked --lib --no-default-features --features alloc --target wasm32-unknown-unknown
 
@@ -667,7 +791,7 @@ jobs:
   ci-complete:
     name: ci-complete
     if: always()
-    needs: [hygiene, fmt, clippy, docs, test, test-x86-linux, test-x86-windows, test-software, miri, no-std, wasm, wasm-test, fuzz, msrv, package, capi, codegen, check-android]
+    needs: [hygiene, fmt, clippy, docs, test, test-no-std, test-x86-linux, test-arm-linux, test-x86-windows, test-software, miri, no-std, wasm, wasm-test, fuzz, msrv, package, capi, codegen, check-android]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:

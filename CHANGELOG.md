@@ -346,7 +346,27 @@ own changelog up to the fork point continues below, unchanged.
   `arm-neon-pmull` runs the fold for every width, and `arm-scalar-crc` runs
   the CRC32 instructions for the two CRC-32 variants. A CPU with none of
   these keeps the tables. The kernels are whole routines in assembly and
-  build in ARM and Thumb-2 mode.
+  build in ARM and Thumb-2 mode. From 1.14.0 they build without `std` as
+  well, on little-endian ARMv7-A, ARMv7-R and ARMv8-R targets.
+
+### `no_std`
+
+- A build without `std` runs the kernels a `std` build runs on x86, x86_64,
+  aarch64 and 32-bit ARM, the CRC-32/ISCSI and CRC-32/ISO-HDLC fusion
+  kernels and the Neoverse V2 plan included. On x86 and x86_64 targets with
+  SSE2 it finds the CPU's features at run time with CPUID, and on aarch64
+  and 32-bit ARM Linux and Android from `/proc/self/auxv`, read with direct
+  system calls, or with libc's `getauxval` under the `getauxval` feature.
+  On aarch64 Linux and Android it reads the first CPU's `MIDR_EL1` from
+  sysfs with direct system calls. crc-fast compiles the
+  fusion kernels only with `std`, and without it selects a tier from the
+  features the build enabled alone. A caller that knows its CPU can name the
+  features with `assume_cpu_features`. CI runs the unit tests without `std`
+  on x86_64, 32-bit x86 and aarch64. See 1.14.0.
+- The soft-float targets `x86_64-unknown-none` and `x86_64-unknown-uefi`
+  build, without the SIMD kernels and on the table path. crc-fast compiles
+  the kernels for them, and the compiler cannot generate that code even with
+  the AVX-512 import below corrected. See 1.14.0.
 
 ### Tier selection
 
@@ -425,7 +445,8 @@ own changelog up to the fork point continues below, unchanged.
   extension; it is optional on ARMv8.0 and crc-fast never checked it.
 - The AVX-512 tiers also require AVX512BW, which their byte shuffles use.
   From 1.11.1 the `no_std` build's compile-time detection requires it too;
-  in 1.11.0 only the runtime detection of `std` builds did.
+  in 1.11.0 only the runtime detection of `std` builds did. From 1.14.0 they
+  require AVX512F as well.
 - `CRC_TURBO_TIER=x86_64-avx512-pclmulqdq` on a part with VPCLMULQDQ holds
   CRC-32/ISCSI to the PCLMULQDQ kernel; the kernel re-detected VPCLMULQDQ
   and ran the wider one.
@@ -502,6 +523,120 @@ own changelog up to the fork point continues below, unchanged.
   panicked.
 - `Digest::combine` wraps the byte count instead of overflowing, and the
   public table generators assert their width.
+
+## 1.14.0 - 2026-12-21
+
+A build without `std` runs the same kernels as a `std` build on x86, x86_64,
+aarch64 and 32-bit ARM. Which tier and kernel a `std` build selects is
+unchanged, except that the AVX-512 tiers now require AVX512F to be reported.
+
+### Added
+
+- `assume_cpu_features` and `CpuFeatures`, for callers that know what their
+  CPU has where the crate cannot find out, such as a kernel or firmware. The
+  function is `unsafe`: the caller asserts that the CPU has the features and
+  that code computing a CRC may use the vector registers. The features are
+  added to those detection finds, with or without `std`. The call belongs
+  before the first CRC is computed: a later one may have no effect or reach
+  only some algorithms. Each `CpuFeatures` constant names one feature and not
+  the ones it builds on, so a caller lists every feature the tier needs. On
+  architectures other than aarch64, 32-bit ARM, x86 and x86_64, on Cortex-M,
+  on big-endian 32-bit ARM and on soft-float x86, x86_64 and aarch64 targets
+  the call does nothing.
+- `CpuFeatures::from_id_aa64isar0` (AArch64) and `CpuFeatures::from_id_isar5`
+  (AArch32) turn the value of `ID_AA64ISAR0_EL1` or `ID_ISAR5`, read by the
+  caller, into a `CpuFeatures`.
+- The `getauxval` feature: without `std`, on Linux and Android, aarch64 and
+  32-bit ARM read the CPU's features with libc's `getauxval` instead of from
+  `/proc/self/auxv`. It is for programs that run where `/proc` is not
+  available, and the final program must link libc. With `std` it changes
+  nothing.
+
+### Changed with and without `std`
+
+- The `x86_64-avx512-pclmulqdq` and `x86_64-avx512-vpclmulqdq` tiers are
+  selected only when AVX512F is reported as well as AVX512VL and AVX512BW.
+  Only the last two were checked. Where a hypervisor masks AVX512F alone, the
+  tier is now `x86_64-avx2-vpclmulqdq` or `x86_64-sse-pclmulqdq`. 32-bit x86
+  has no AVX-512 tier and is unchanged.
+- Big-endian 32-bit ARM takes the table path. The 32-bit ARM kernels read
+  their input in little-endian order, and a `std` build on Linux selected
+  them there.
+- The crate has a build script. It has no dependencies and sets the `cfg`s
+  under which the x86, x86_64, aarch64 and 32-bit ARM kernels are compiled,
+  from the target's name, architecture, operating system, byte order,
+  features and atomics, and the build's compiler flags.
+
+### Changed without `std`
+
+- On x86 and x86_64 targets with SSE2, the CPU's features are read at run
+  time from CPUID and `XCR0`, by the rules `is_x86_feature_detected!`
+  follows, so an AVX tier is selected only where the operating system saves
+  its registers. The tier came from the features the build enabled, which on
+  a default x86_64 build meant the tables. 32-bit x86 with SSE2 (`i686`)
+  selects `x86-avx2-vpclmulqdq` where the CPU has AVX2 and VPCLMULQDQ, with
+  or without AVX-512, and `x86-sse-pclmulqdq` where it has SSE4.1 and
+  PCLMULQDQ alone. 32-bit x86 without SSE2 (`i586`)
+  still uses only the features the build enables, and those named with
+  `assume_cpu_features`.
+- CRC-32/ISCSI on x86, x86_64 and aarch64, and CRC-32/ISO-HDLC on aarch64,
+  run their fusion kernels where the CPU has the CRC32 instructions. They ran
+  the tier's generic fold.
+- The x86_64 plans chosen by CPU model (Intel's E-core parts, Sapphire
+  Rapids, Ice Lake server and AMD family 0x17) apply. On 32-bit x86,
+  Intel's E-core parts take their CRC-32/ISO-HDLC entry.
+- On aarch64 and 32-bit ARM Linux and Android, the CPU's features are read
+  at run time from `/proc/self/auxv`. The crate opens, reads and closes the
+  file with direct system calls, without libc, when the tier is chosen: once
+  for the process, except that threads computing the first CRC at the same
+  time on 32-bit ARM may each read it. An aarch64 build that enables `aes`,
+  `crc` and `sha3` does not open it. Where the file cannot be opened or
+  read, as in a sandbox that refuses it, the features the build enables and
+  those named with `assume_cpu_features` stay in effect.
+- The CRC-32/ISCSI and CRC-32/ISO-HDLC plan for Arm Neoverse V2 applies on
+  aarch64 Linux and Android. The first CRC of either kind reads the first
+  CPU's `MIDR_EL1` from sysfs with direct system calls, without libc and
+  whichever features the build enables, `getauxval` included. Threads
+  computing that first CRC at the same time may each read it. Where the file
+  cannot be opened or read, the tier's general plan runs. On other systems
+  the core is unknown with or without `std`.
+- aarch64 on other systems selects its tier from the features the build
+  enables, as before, and from `assume_cpu_features`. The `CRC_TURBO_TIER`
+  pin still needs `std`.
+- The 32-bit ARM tiers (`arm-neon-pmull-crc`, `arm-neon-pmull` and
+  `arm-scalar-crc`) build on little-endian ARMv7-A, ARMv7-R and ARMv8-R
+  targets, selected from `assume_cpu_features`, where `CpuFeatures::AES`
+  means NEON with PMULL and `CpuFeatures::CRC` the CRC32 instructions, and
+  on Linux and Android from the CPU. They needed `std`. Cortex-M, which has
+  neither, keeps the tables.
+- `aarch64-unknown-none-softfloat` takes the table path with no SIMD kernels
+  compiled.
+
+### Fixed
+
+- The crate builds for `x86_64-unknown-none` and the UEFI targets
+  `x86_64-unknown-uefi` and `i686-unknown-uefi`. These are soft-float
+  targets, whose code may not use the vector registers, and the compiler
+  stopped with an error while generating the SIMD kernels, whichever CPU
+  features the build enabled. The kernels are now left out and every CRC
+  takes the table path.
+
+### Tests
+
+- The unit tests build and run without the `std` feature, and CI runs them
+  that way on Linux and macOS, on x86_64 and aarch64, and on 32-bit x86
+  Linux. aarch64 Linux runs them twice: with the CPU's features read at run
+  time, and with AES and CRC enabled by the build. The `no_std` lane also
+  covers `x86_64-unknown-none`, `x86_64-unknown-uefi`,
+  `aarch64-unknown-none-softfloat`, `aarch64-unknown-none`, with and without
+  the features of its SHA3 tier, `armv7a-none-eabi`, `armv7r-none-eabihf`
+  and `armv8r-none-eabihf`, and the `getauxval` feature on 32-bit ARM and
+  aarch64 Linux. It builds every target, in debug and in release without
+  LTO, where it only checked them, so an error in code generation fails it.
+  The MSRV lane checks the x86_64 and aarch64 kernels without `std`.
+- CI runs the suite for 32-bit ARM, with and without `std`, as
+  `armv7-unknown-linux-musleabihf` binaries on the aarch64 Linux runner. The
+  32-bit ARM tiers were built in CI and not run.
 
 ## 1.13.1 - 2026-12-16
 
