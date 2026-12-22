@@ -3,7 +3,8 @@
 #![cfg(any(
     crc_turbo_arch = "x86",
     crc_turbo_arch = "x86_64",
-    crc_turbo_arch = "aarch64"
+    crc_turbo_arch = "aarch64",
+    all(target_arch = "wasm32", target_feature = "simd128")
 ))]
 
 // SIMD intrinsics for debug printing (std only)

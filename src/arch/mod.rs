@@ -15,7 +15,8 @@ use crate::arch::aarch64::aes_sha3::Aarch64AesSha3Ops;
 #[cfg(any(
     crc_turbo_arch = "x86",
     crc_turbo_arch = "x86_64",
-    crc_turbo_arch = "aarch64"
+    crc_turbo_arch = "aarch64",
+    all(target_arch = "wasm32", target_feature = "simd128")
 ))]
 use crate::{
     algorithm,
@@ -114,6 +115,8 @@ pub(crate) mod clmul;
 pub(crate) mod linux;
 pub mod software;
 pub(crate) mod sparse;
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+pub mod wasm32;
 pub mod x86;
 pub mod x86_64;
 
@@ -1010,12 +1013,58 @@ pub(crate) unsafe fn update(state: u64, bytes: &[u8], params: &CrcParams) -> u64
     )
 }
 
+/// Main entry point for wasm32.
+///
+/// Branches on compile-time `simd128` enablement: the manual-SIMD backend
+/// when available, the scalar tables otherwise.
+///
+/// # Safety
+/// May use native CPU features
+#[inline(always)]
+#[cfg(target_arch = "wasm32")]
+pub(crate) unsafe fn update(state: u64, bytes: &[u8], params: &CrcParams) -> u64 {
+    #[cfg(target_feature = "simd128")]
+    {
+        update_wasm32_simd128(
+            state,
+            bytes,
+            params,
+            crate::arch::wasm32::simd128::WasmSimd128Ops,
+        )
+    }
+    #[cfg(not(target_feature = "simd128"))]
+    {
+        crate::arch::software::update(state, bytes, params)
+    }
+}
+
+#[inline]
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+#[target_feature(enable = "simd128")]
+unsafe fn update_wasm32_simd128(
+    state: u64,
+    bytes: &[u8],
+    params: &CrcParams,
+    ops: crate::arch::wasm32::simd128::WasmSimd128Ops,
+) -> u64 {
+    match params.width {
+        64 => algorithm::update_with::<_, Width64, false>(state, bytes, params, &ops),
+        32 => algorithm::update_with::<_, Width32, false>(state as u32, bytes, params, &ops) as u64,
+        31 => algorithm::update_with::<_, Width31, false>(state as u32, bytes, params, &ops) as u64,
+        16 => algorithm::update_with::<_, Width16, false>(state as u16, bytes, params, &ops) as u64,
+        8 => algorithm::update_with::<_, Width8, false>(state as u8, bytes, params, &ops) as u64,
+        5 => algorithm::update_with::<_, Width5, false>(state as u8, bytes, params, &ops) as u64,
+        _ => panic!("Unsupported CRC width: {}", params.width),
+    }
+}
+
 #[inline(always)]
 #[cfg(all(
     not(crc_turbo_arch = "x86"),
     not(crc_turbo_arch = "x86_64"),
     not(crc_turbo_arch = "aarch64"),
-    not(crc_turbo_arm_kernels)
+    not(crc_turbo_arm_kernels),
+    not(target_arch = "wasm32")
 ))]
 pub(crate) unsafe fn update(state: u64, bytes: &[u8], params: &CrcParams) -> u64 {
     crate::arch::software::update(state, bytes, params)
@@ -1670,6 +1719,54 @@ mod tests {
                                 state
                             );
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The wasm32 SIMD128 backend, forced on directly, against the table-driven software path
+    /// over every algorithm, both bit orders, short and folded lengths, unaligned starts and a
+    /// carried state.
+    #[test]
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128", feature = "alloc"))]
+    #[cfg_attr(miri, ignore)]
+    fn test_wasm32_simd128_matches_software() {
+        let mut data = vec![0u8; 8192 + 64];
+        rng().fill(&mut data[..]);
+
+        let lengths: &[usize] = &[
+            0, 1, 7, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 255, 256, 257, 511, 512,
+            513, 1000, 2048, 4096,
+        ];
+
+        for config in TEST_ALL_CONFIGS {
+            let params = config.get_params();
+            let init = config.get_init_algorithm();
+            let carried = crate::arch::software::update(init, &data[8192..8199], params);
+
+            for offset in [0usize, 1, 15, 33] {
+                for &len in lengths {
+                    let input = &data[offset..offset + len];
+                    for state in [init, carried] {
+                        let expected = crate::arch::software::update(state, input, params);
+                        let simd = unsafe {
+                            update_wasm32_simd128(
+                                state,
+                                input,
+                                params,
+                                crate::arch::wasm32::simd128::WasmSimd128Ops,
+                            )
+                        };
+                        assert_eq!(
+                            simd,
+                            expected,
+                            "{} offset {} len {} state {:#x}",
+                            config.get_name(),
+                            offset,
+                            len,
+                            state
+                        );
                     }
                 }
             }

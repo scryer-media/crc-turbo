@@ -1,7 +1,7 @@
 //! One algorithm, CRC-64/NVME, through every entry point a WebAssembly consumer reaches for:
 //! `checksum`, the named helper and `Digest`. CI builds this without LTO and fails if the module
 //! grows past what one 32 KiB table and its code need, which it did when every call linked all
-//! fifty tables (crc-fast pull request 67, by Andres J Ruiz Torres).
+//! seventy-four tables (crc-fast pull request 67, by Andres J Ruiz Torres).
 
 #![no_std]
 
