@@ -524,6 +524,15 @@ own changelog up to the fork point continues below, unchanged.
 - `Digest::combine` wraps the byte count instead of overflowing, and the
   public table generators assert their width.
 
+### Checksum CLI
+
+- `checksum` masks its result to the algorithm's width, prints lower-case
+  hex padded to that width (`0x0376e6e7`, `0x0ce9e46c`), and adds
+  `--format base64` over the big-endian checksum bytes (RFC 4648). New
+  `params_for_algorithm` and `width_for_algorithm` expose the catalogue
+  metadata the formatting uses. Requested in crc-fast#45 by MrCreosote;
+  implemented in the crc-fast-rust fork. See 1.14.0.
+
 ### CRC-5, CRC-8 and CRC-31
 
 - All catalogued variants of CRC-5, CRC-8 and CRC-31 are supported, with
@@ -551,6 +560,14 @@ unchanged, except that the AVX-512 tiers now require AVX512F to be reported.
   fifty algorithms (664 KiB) to seventy-four (1,048 KiB).
 - Ported from the crc-fast-rust fork's CRC-5/8/31 work, credited in
   CONTRIBUTORS.md.
+- `params_for_algorithm` and `width_for_algorithm` return an algorithm's
+  catalogue parameters and width in bits.
+- `checksum --format base64` prints the checksum's big-endian bytes in
+  standard RFC 4648 Base64. Hex output is now masked to the algorithm's
+  width and zero-padded to whole hex digits (`0x0376e6e7` for CRC-32/MPEG-2,
+  `0x19` for CRC-5/USB); decimal output is masked too. Requested in
+  crc-fast#45 by MrCreosote; implemented in the crc-fast-rust fork and
+  credited in CONTRIBUTORS.md.
 - `assume_cpu_features` and `CpuFeatures`, for callers that know what their
   CPU has where the crate cannot find out, such as a kernel or firmware. The
   function is `unsafe`: the caller asserts that the CPU has the features and
