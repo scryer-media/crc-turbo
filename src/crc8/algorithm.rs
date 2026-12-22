@@ -5,7 +5,12 @@
 //! CRC-8 computation is performed by scaling 8-bit values to 32-bit space,
 //! using the shared width32_ops module, and then scaling the result back to 8 bits.
 
-#![cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+#![cfg(any(
+    target_arch = "x86",
+    target_arch = "x86_64",
+    target_arch = "aarch64",
+    all(target_arch = "wasm32", target_feature = "simd128")
+))]
 
 use crate::enums::Reflector;
 use crate::structs::CrcState;

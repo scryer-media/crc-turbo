@@ -13,7 +13,7 @@ is upstream's. The public Rust API is upstream's, so migrating is the
 dependency line plus `crc_fast::` → `crc_turbo::`:
 
 ```toml
-crc-turbo = "1.15"
+crc-turbo = "1.16"
 ```
 
 What differs is recorded in the `## Fork` section of the
@@ -136,7 +136,7 @@ there the tables are never built at all.
 Turn the default features off to use the crate without the standard library:
 
 ```toml
-crc-turbo = { version = "1.15", default-features = false }
+crc-turbo = { version = "1.16", default-features = false }
 ```
 
 Add `features = ["alloc"]` for the `digest` traits, or `features = ["cache"]` to keep the generated
@@ -271,14 +271,17 @@ cargo build --target wasm32-unknown-unknown --no-default-features --features all
 The crate is a plain Rust library (`rlib`), so a browser package wraps it in a `cdylib` crate of
 its own; `wasm-pack` does not package `crc-turbo` directly.
 
-WebAssembly has no CRC instructions, so every wasm target uses the table-driven software path. CI
-builds the library for `wasm32-unknown-unknown`, `wasm32-wasip1` and `wasm32-wasip2`, and runs the
-test suite on `wasm32-wasip1` and `wasm32-wasip2` under wasmtime and on `wasm32-unknown-emscripten`
-under Node. The tests that spawn threads are skipped there.
+WebAssembly has no CRC instructions, so builds use the table-driven software path unless the
+`simd128` target feature is enabled. With `simd128` (for example
+`RUSTFLAGS="-C target-feature=+simd128"`), wasm32 selects the manual-SIMD backend built on the
+stable `simd128` intrinsics; the crate reports `wasm32-simd128-swizzle` from
+`get_calculator_target`. CI builds the library for `wasm32-unknown-unknown`, `wasm32-wasip1` and
+`wasm32-wasip2`, and runs the test suite on `wasm32-wasip1` and `wasm32-wasip2` under wasmtime and
+on `wasm32-unknown-emscripten` under Node. The tests that spawn threads are skipped there.
 
 ## Usage
 
-Add `crc-turbo = "1.15"` to your `Cargo.toml` dependencies, which will enable every available optimization for
+Add `crc-turbo = "1.16"` to your `Cargo.toml` dependencies, which will enable every available optimization for
 the `stable` toolchain.
 
 ### Fast helper functions

@@ -486,6 +486,8 @@ jobs:
         run: cargo check --locked --target ${{ matrix.target }} --no-default-features --features cache,panic-handler --lib
       - name: Release build
         run: cargo build --locked --target ${{ matrix.target }} --no-default-features --features alloc,panic-handler --lib --release
+      - name: Release build with simd128
+        run: RUSTFLAGS="-C target-feature=+simd128" cargo build --locked --target ${{ matrix.target }} --no-default-features --features alloc,panic-handler --lib --release
       - name: WASM tests (on the host)
         run: cargo test --locked --test wasm_tests
       # A module using one algorithm carries that algorithm's table, not all
@@ -598,6 +600,9 @@ jobs:
           fi
       - name: Test custom parameters without alloc
         run: cargo test --locked --target "$TARGET" --no-default-features --test no_alloc_tests
+      - name: Test with simd128
+        if: matrix.target != 'wasm32-unknown-emscripten'
+        run: RUSTFLAGS="-C target-feature=+simd128" cargo test --locked --target "$TARGET" --lib --no-fail-fast
 
   # A short run of every target on both architectures with accelerated tiers.
   # A crash fails the lane; the input is kept as an artifact.

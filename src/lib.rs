@@ -550,14 +550,16 @@ macro_rules! calculator {
             crc_turbo_arch = "x86",
             crc_turbo_arch = "x86_64",
             crc_turbo_arch = "aarch64",
-            crc_turbo_arm_kernels
+            crc_turbo_arm_kernels,
+    all(target_arch = "wasm32", target_feature = "simd128")
         ))]
         let calculator = Calculator::calculate as CalculatorFn;
         #[cfg(not(any(
             crc_turbo_arch = "x86",
             crc_turbo_arch = "x86_64",
             crc_turbo_arch = "aarch64",
-            crc_turbo_arm_kernels
+            crc_turbo_arm_kernels,
+    all(target_arch = "wasm32", target_feature = "simd128")
         )))]
         let calculator = crate::arch::software::calc::$alg as CalculatorFn;
         calculator
@@ -594,14 +596,16 @@ macro_rules! calculate {
             crc_turbo_arch = "x86",
             crc_turbo_arch = "x86_64",
             crc_turbo_arch = "aarch64",
-            crc_turbo_arm_kernels
+            crc_turbo_arm_kernels,
+    all(target_arch = "wasm32", target_feature = "simd128")
         ))]
         let crc = Calculator::calculate($state, $data, $params);
         #[cfg(not(any(
             crc_turbo_arch = "x86",
             crc_turbo_arch = "x86_64",
             crc_turbo_arch = "aarch64",
-            crc_turbo_arm_kernels
+            crc_turbo_arm_kernels,
+    all(target_arch = "wasm32", target_feature = "simd128")
         )))]
         let crc = crate::arch::software::calc::$alg($state, $data, $params);
         crc
@@ -1639,6 +1643,7 @@ pub fn checksum_zeros_with_params(params: CrcParams, len: u64) -> u64 {
 ///   `software-fallback-tables` (fallback)
 /// - **32-bit arm** (little-endian, not Cortex-M): `arm-neon-pmull-crc` (highest) →
 ///   `arm-neon-pmull` or `arm-scalar-crc` → `software-fallback-tables` (fallback)
+/// - **wasm32**: `wasm32-simd128-swizzle` (with `simd128`) → `software-fallback-tables`
 /// - **Other architectures**: `software-fallback-tables`
 ///
 /// The tier selection is deterministic and consistent across runs on the same hardware,
@@ -1670,6 +1675,19 @@ pub fn checksum_zeros_with_params(params: CrcParams, len: u64) -> u64 {
 pub fn get_calculator_target(_algorithm: CrcAlgorithm) -> String {
     let arch_ops = get_arch_ops();
     arch_ops.get_target_string()
+}
+
+/// The target for wasm32: the manual `simd128` backend when the build enables it, otherwise the
+/// table-driven software path.
+#[cfg(all(feature = "alloc", target_arch = "wasm32"))]
+pub fn get_calculator_target(_algorithm: CrcAlgorithm) -> String {
+    extern crate alloc;
+    use alloc::string::ToString;
+    if cfg!(target_feature = "simd128") {
+        "wasm32-simd128-swizzle".to_string()
+    } else {
+        "software-fallback-tables".to_string()
+    }
 }
 
 /// Calculates the CRC-32/ISCSI checksum (commonly called "crc32c" in many, but not all,
@@ -1775,6 +1793,7 @@ pub fn crc64_nvme(data: &[u8]) -> u64 {
     not(any(
         crc_turbo_arch = "aarch64",
         crc_turbo_arm_kernels,
+        target_arch = "wasm32",
         crc_turbo_arch = "x86",
         crc_turbo_arch = "x86_64"
     ))
@@ -2173,7 +2192,14 @@ mod lib {
         assert!(!target.is_empty());
 
         // Should follow the expected format with valid architecture prefixes
-        let valid_prefixes = ["aarch64-", "arm-", "x86_64-", "x86-", "software-"];
+        let valid_prefixes = [
+            "aarch64-",
+            "arm-",
+            "wasm32-",
+            "x86_64-",
+            "x86-",
+            "software-",
+        ];
         assert!(
             valid_prefixes
                 .iter()

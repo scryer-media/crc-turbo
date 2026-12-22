@@ -5,7 +5,8 @@
 #[cfg(any(
     crc_turbo_arch = "x86",
     crc_turbo_arch = "x86_64",
-    crc_turbo_arch = "aarch64"
+    crc_turbo_arch = "aarch64",
+    all(target_arch = "wasm32", target_feature = "simd128")
 ))]
 use crate::enums::Reflector;
 
@@ -14,7 +15,8 @@ use crate::CrcParams;
 #[cfg(any(
     crc_turbo_arch = "x86",
     crc_turbo_arch = "x86_64",
-    crc_turbo_arch = "aarch64"
+    crc_turbo_arch = "aarch64",
+    all(target_arch = "wasm32", target_feature = "simd128")
 ))]
 use crate::structs::CrcState;
 
@@ -43,7 +45,8 @@ pub(crate) trait CrcCalculator {
 #[cfg(any(
     crc_turbo_arch = "x86",
     crc_turbo_arch = "x86_64",
-    crc_turbo_arch = "aarch64"
+    crc_turbo_arch = "aarch64",
+    all(target_arch = "wasm32", target_feature = "simd128")
 ))]
 /// Trait defining architecture-specific SIMD operations for CRC calculation
 pub trait ArchOps: Sized + Copy + Clone {
@@ -294,7 +297,8 @@ pub trait ArchOps: Sized + Copy + Clone {
 #[cfg(any(
     crc_turbo_arch = "x86",
     crc_turbo_arch = "x86_64",
-    crc_turbo_arch = "aarch64"
+    crc_turbo_arch = "aarch64",
+    all(target_arch = "wasm32", target_feature = "simd128")
 ))]
 /// Enhanced CrcWidth trait with additional operations for generic CRC implementation
 pub trait EnhancedCrcWidth: CrcWidth {
