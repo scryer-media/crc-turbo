@@ -1,5 +1,6 @@
-//! 32-bit arm (ARMv7-A, and ARMv8 in AArch32 state): whole-buffer kernels in assembly, chosen
-//! by the tier detection selected from the kernel's HWCAP bits.
+//! 32-bit arm (ARMv8 in AArch32 state, the A and R profiles): whole-buffer kernels in assembly,
+//! chosen by the tier selected from the kernel's HWCAP bits and from the features the program
+//! gave `assume_cpu_features`. `build.rs` decides which targets compile them.
 //!
 //! - CRC-32/ISO-HDLC and CRC-32/ISCSI run the CRC32 instructions where the CPU has them: three
 //!   streams joined by a table shift without PMULL, PMULL lanes reduced by the CRC32
@@ -10,10 +11,10 @@
 //!   take the table path.
 //!
 //! Each kernel selects the instructions it uses with `.arch` and `.arch_extension` and ends with
-//! `arm_kernel_end!()`: `.arch armv7-a` and the target's own floating-point unit, so the CRC32,
-//! PMULL and NEON instructions it enabled are not available to later assembly.
+//! `arm_kernel_end!()`: ARMv7 of the target's profile and the target's own floating-point unit, so
+//! the CRC32, PMULL and NEON instructions it enabled are not available to later assembly.
 
-use crate::feature_detection::PerformanceTier;
+use crate::feature_detection::{CpuFeatures, PerformanceTier};
 use crate::CrcParams;
 
 mod crc32;
@@ -21,34 +22,42 @@ mod fold;
 #[cfg(test)]
 mod tests;
 
-/// Whether the CPU has NEON with PMULL, and whether it has the CRC32 instructions, from the
-/// kernel's HWCAP bits. Read once, when the tier is chosen; another OS reports neither.
-pub(crate) fn detect() -> (bool, bool) {
-    #[cfg(all(any(target_os = "linux", target_os = "android"), not(miri)))]
+/// The features detection finds: the kernel's HWCAP bits on Linux and Android, none elsewhere or
+/// where they cannot be read. They come from libc's `getauxval` with `std` or with the feature of
+/// that name, and from `/proc/self/auxv` without either. Read when the tier is chosen.
+pub(crate) fn detect() -> CpuFeatures {
+    #[cfg(all(
+        any(feature = "std", feature = "getauxval"),
+        any(target_os = "linux", target_os = "android"),
+        not(miri)
+    ))]
     {
-        use core::ffi::c_ulong;
-
-        extern "C" {
-            fn getauxval(kind: c_ulong) -> c_ulong;
-        }
-        const AT_HWCAP: c_ulong = 16;
-        const AT_HWCAP2: c_ulong = 26;
-        const HWCAP_NEON: c_ulong = 1 << 12;
-        const HWCAP2_PMULL: c_ulong = 1 << 1;
-        const HWCAP2_CRC32: c_ulong = 1 << 4;
-
-        // SAFETY: getauxval reads the process's auxiliary vector and returns 0 for a type it
-        // does not hold
-        let (hwcap, hwcap2) = unsafe { (getauxval(AT_HWCAP), getauxval(AT_HWCAP2)) };
-        (
-            hwcap & HWCAP_NEON != 0 && hwcap2 & HWCAP2_PMULL != 0,
-            hwcap2 & HWCAP2_CRC32 != 0,
-        )
+        auxval_features()
+    }
+    #[cfg(all(
+        not(any(feature = "std", feature = "getauxval")),
+        any(target_os = "linux", target_os = "android"),
+        not(miri)
+    ))]
+    {
+        let (hwcap, hwcap2) = crate::arch::linux::hwcaps();
+        crate::feature_detection::arm_hwcap_features(hwcap, hwcap2)
     }
     #[cfg(not(all(any(target_os = "linux", target_os = "android"), not(miri))))]
     {
-        (false, false)
+        CpuFeatures::NONE
     }
+}
+
+/// The features in the kernel's HWCAP bits, from libc's `getauxval`.
+#[cfg(all(
+    any(test, feature = "std", feature = "getauxval"),
+    any(target_os = "linux", target_os = "android"),
+    not(miri)
+))]
+pub(crate) fn auxval_features() -> CpuFeatures {
+    let (hwcap, hwcap2) = crate::feature_detection::libc_hwcaps();
+    crate::feature_detection::arm_hwcap_features(hwcap, hwcap2)
 }
 
 /// Whether `tier` has PMULL, and whether it has the CRC32 instructions.

@@ -13,7 +13,7 @@ is upstream's. The public Rust API is upstream's, so migrating is the
 dependency line plus `crc_fast::` → `crc_turbo::`:
 
 ```toml
-crc-turbo = "1.13"
+crc-turbo = "1.14"
 ```
 
 What differs is recorded in the `## Fork` section of the
@@ -23,7 +23,8 @@ carry-less multiply but no AVX-512, `checksum_combine` in a few field
 multiplies with [`CrcCombine`](#crccombine) and
 [`checksum_zeros`](#checksum_zeros) beside it, the `generated-tables` and
 `digest-0-11` features, the `CRC_TURBO_TIER` [tier pin](#pinning-a-tier),
-and the C library's symbols, which are `crc_turbo_*` so that `crc-fast` and
+the accelerated tiers in [`no_std` builds](#building-for-no_std), and the C
+library's symbols, which are `crc_turbo_*` so that `crc-fast` and
 `crc-turbo` can be linked into one binary.
 
 The rest of this document is upstream's, adapted to the new name.
@@ -100,10 +101,11 @@ The library supports various feature flags for different environments:
 * `panic-handler` - provides a panic handler in a `no_std` build; an embedded application leaves it off and brings its own
 
 ### Optional Features
-* `alloc` - Heap allocation support (enables `Digest` trait, checksum combining)
+* `alloc` - Heap allocation support: the `digest` traits, `get_calculator_target`, and faster checksum combining on `aarch64`, `x86_64` and `x86`. `Digest` itself, checksum combining and custom parameters work without it
 * `cache` - Caches generated constants for custom CRC parameters (requires `alloc`)
 * `generated-tables` - Builds each built-in algorithm's 16-slice lookup table on first use instead of storing all fifty in the binary (requires `alloc`); see [Binary size](#binary-size)
 * `digest-0-11` - Implements digest 0.11's `DynDigest` for `Digest`, alongside digest 0.10's (requires `alloc`)
+* `getauxval` - In a build without `std` on `aarch64` and 32-bit ARM Linux and Android, reads the CPU's features with libc's `getauxval` instead of from `/proc/self/auxv`. For programs that run where `/proc` is not available; the final program must link libc. With `std` it changes nothing. See [Building for `no_std`](#building-for-no_std)
 * `cli` - Enables command-line tools (`checksum`, `arch-check`, `get-custom-params`)
 
 ### Binary size
@@ -128,21 +130,128 @@ there the tables are never built at all.
 
 ### Building for `no_std`
 
-For embedded targets without standard library:
+Turn the default features off to use the crate without the standard library:
+
+```toml
+crc-turbo = { version = "1.14", default-features = false }
+```
+
+Add `features = ["alloc"]` for the `digest` traits, or `features = ["cache"]` to keep the generated
+constants of custom parameters between calls.
+
+A `no_std` build has the same x86, x86_64, aarch64 and 32-bit ARM kernels as a `std` build, the
+CRC-32/ISCSI and CRC-32/ISO-HDLC fusion kernels and their plan for Arm Neoverse V2 included. The tier
+is chosen once, when the first CRC is computed. What differs is how the CPU's features are found:
+
+| Target | Without `std`, the tier comes from |
+|:-------|:-----------------------------------|
+| `x86_64`, and `x86` with SSE2 | the CPU, read at run time with CPUID, plus the features the build enables |
+| `x86` without SSE2, on an operating system (`i586`) | the features the build enables, or `assume_cpu_features` |
+| `aarch64` Linux and Android | the CPU, read at run time from `/proc/self/auxv`, plus the features the build enables |
+| `aarch64` elsewhere | the features the build enables (the macOS target enables AES, CRC and SHA3 by default), or `assume_cpu_features` |
+| 32-bit ARM Linux and Android, little-endian | the CPU, read at run time from `/proc/self/auxv` |
+| 32-bit ARMv7-A, ARMv7-R and ARMv8-R elsewhere, little-endian | `assume_cpu_features` |
+| Cortex-M, big-endian 32-bit ARM, RISC-V, WebAssembly | the table-driven software path, as with `std` |
+| Soft-float `x86_64`, `x86` and `aarch64`: `x86_64-unknown-none`, the `x86_64` and `i686` UEFI targets, `aarch64-unknown-none-softfloat` | the table-driven software path |
+
+Code for a soft-float target may not use the vector registers, which the SIMD kernels need, so the
+crate leaves the kernels out there and `assume_cpu_features` does nothing. Enabling SSE or AVX features
+with `-C target-feature` leaves `x86_64-unknown-none` a soft-float target and does not change this. On
+bare-metal `aarch64`, `aarch64-unknown-none` has the kernels.
+
+On `aarch64` and 32-bit ARM Linux and Android, a build without `std` opens `/proc/self/auxv`, reads it
+and closes it, with direct system calls and no libc. This happens when the tier is chosen: once for the
+process, except that threads computing the first CRC at the same time on 32-bit ARM may each read it. An
+`aarch64` build that enables `aes`, `crc` and `sha3` does not open the file. Where the file cannot be
+opened or read, as in a sandbox that refuses it, the features the build enables and the ones given to
+`assume_cpu_features` stay in effect. A program that links libc and runs where `/proc` is not available
+can enable the `getauxval` feature, which calls libc's `getauxval` and does not open the file.
+
+On `aarch64` Linux and Android the CRC-32/ISCSI and CRC-32/ISO-HDLC kernels also depend on the core,
+with and without `std`: Arm Neoverse V2 has a plan of its own. The first CRC of either kind reads the
+first CPU's `MIDR_EL1` from `/sys/devices/system/cpu/cpu0/regs/identification/midr_el1`, without `std`
+with direct system calls, whichever features the build enables, `getauxval` included. Threads computing
+that first CRC at the same time may each read it. Where the file cannot be opened or read, and on other
+systems, the core is unknown and the tier's general plan runs.
+
+To enable features in the build, pass them to the compiler, or name a CPU that has them with
+`-C target-cpu`:
+
+```bash
+# aarch64 with PMULL, the CRC32 instructions and SHA3
+RUSTFLAGS="-C target-feature=+aes,+crc,+sha3" \
+  cargo build --target aarch64-unknown-none --no-default-features --lib
+```
+
+When one binary runs on several CPUs, detect the features yourself and pass them to
+`assume_cpu_features`. Call it at start-up, before the first CRC is computed and before other threads
+compute any: the kernels are chosen once, so a later call may have no effect or reach only some
+algorithms.
+
+```rust
+use crc_turbo::{assume_cpu_features, CpuFeatures};
+
+// On aarch64, after reading the ID registers.
+let features = CpuFeatures::AES
+    .union(CpuFeatures::CRC)
+    .union(CpuFeatures::SHA3);
+
+// SAFETY: this CPU has these features, and the vector registers are enabled and
+// saved wherever a CRC is computed.
+unsafe { assume_cpu_features(features) };
+```
+
+Each constant names one feature and not the ones it builds on, so list every feature the tier needs:
+
+| Tier | Features |
+|:-----|:---------|
+| `aarch64-neon-pmull` | `AES` |
+| `aarch64-neon-pmull-sha3` | `AES`, `SHA3` |
+| `arm-neon-pmull-crc` | `AES`, `CRC` |
+| `arm-neon-pmull` | `AES` |
+| `arm-scalar-crc` | `CRC` |
+| `x86-sse-pclmulqdq`, `x86_64-sse-pclmulqdq` | `SSE4_1`, `PCLMULQDQ` |
+| `x86-avx2-vpclmulqdq`, `x86_64-avx2-vpclmulqdq` | the SSE tier's, `AVX2`, `VPCLMULQDQ` |
+| `x86_64-avx512-pclmulqdq` | the SSE tier's, `AVX512F`, `AVX512BW`, `AVX512VL` |
+| `x86_64-avx512-vpclmulqdq` | the tier above's, `VPCLMULQDQ` |
+
+`AES` means NEON with PMULL. On top of a tier, `CRC` on aarch64 gives CRC-32/ISCSI and
+CRC-32/ISO-HDLC the kernels that use the CRC32 instructions; `SSE4_2` on x86 does so for
+CRC-32/ISCSI, with a wider build of them under `AVX2`; and `AVX` gives the SSE tier's
+CRC-32/ISO-HDLC the AVX encoding.
+
+`CpuFeatures::from_id_aa64isar0` (AArch64, `ID_AA64ISAR0_EL1`) and `CpuFeatures::from_id_isar5`
+(AArch32, `ID_ISAR5`) turn the value of an ID register you have read into a `CpuFeatures`.
+
+`assume_cpu_features` adds to the features the crate finds by itself, with or without `std`, and
+never removes one. Features of another architecture are ignored. The call does nothing on
+architectures other than aarch64, 32-bit ARM, x86 and x86_64, on Cortex-M, on big-endian 32-bit ARM
+and on the soft-float targets in the table above. Naming a feature the CPU lacks, or computing a CRC
+where the vector registers may not be used, is undefined behaviour.
+
+#### What needs `std`
+
+These need `std`: the `CRC_TURBO_TIER` [tier pin](#pinning-a-tier), `checksum_file` and
+`checksum_file_with_params`, `io::Write` for `Digest`, the C library and the CLI tools.
+
+#### Embedded targets
 
 ```bash
 # Minimal no_std (core CRC only, no heap)
 cargo build --target thumbv7em-none-eabihf --no-default-features --lib
 
-# With heap allocation (enables Digest)
+# With heap allocation (enables the digest traits)
 cargo build --target thumbv7em-none-eabihf --no-default-features --features alloc --lib
 
 # With caching (requires alloc)
 cargo build --target thumbv7em-none-eabihf --no-default-features --features cache --lib
 ```
 
-Tested on ARM Cortex-M (`thumbv7em-none-eabihf`, `thumbv8m.main-none-eabihf`) and RISC-V (
-`riscv32imac-unknown-none-elf`).
+CI builds the library for ARM Cortex-M (`thumbv7em-none-eabihf`, `thumbv8m.main-none-eabihf`), ARM
+Cortex-A and Cortex-R (`armv7a-none-eabi`, `armv7r-none-eabihf`, `armv8r-none-eabihf`), RISC-V
+(`riscv32imac-unknown-none-elf`), `x86_64-unknown-none`, `x86_64-unknown-uefi`, `aarch64-unknown-none`
+and `aarch64-unknown-none-softfloat`, and runs the unit tests without `std` on x86_64, 32-bit x86 and
+aarch64.
 
 ### Building for `WASM`
 
@@ -166,7 +275,7 @@ under Node. The tests that spawn threads are skipped there.
 
 ## Usage
 
-Add `crc-turbo = "1.13"` to your `Cargo.toml` dependencies, which will enable every available optimization for
+Add `crc-turbo = "1.14"` to your `Cargo.toml` dependencies, which will enable every available optimization for
 the `stable` toolchain.
 
 ### Fast helper functions
@@ -527,11 +636,15 @@ It uses the best available acceleration method for the detected CPU features at 
 * `aarch64`:
   * `neon-pmull-sha3` (preferred, if available)
   * `neon-pmull`
+* 32-bit `arm`:
+  * `neon-pmull-crc` (preferred, if available)
+  * `neon-pmull`
+  * `scalar-crc` (CRC-32/ISO-HDLC and CRC-32/ISCSI only)
 * `x86_64` and `x86`:
-    * `avx512-vpclmulqdq` (preferred, if available)
-    * `avx512-pclmulqdq`
+    * `avx512-vpclmulqdq` (preferred, if available; `x86_64` only)
+    * `avx512-pclmulqdq` (`x86_64` only)
     * `avx2-vpclmulqdq` (`x86_64` CPUs with 256-bit VPCLMULQDQ and no AVX-512: AMD Zen 3, Intel Alder Lake through
-      Arrow Lake)
+      Arrow Lake; on `x86`, every CPU with AVX2 and VPCLMULQDQ)
     * `sse-pclmulqdq`
   
 There is a safe table-based software fallback for other architectures, or if no acceleration features are detected.

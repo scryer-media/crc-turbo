@@ -358,7 +358,6 @@ mod tests {
     /// Every length from 256 to 2200 and the step boundaries above, from five starts, from the
     /// initial CRC and a carried one, forced onto the three shapes, against the software path.
     #[test]
-    #[cfg(feature = "std")]
     #[cfg_attr(miri, ignore)]
     fn iso_hdlc_fold512_tier_matches_software() {
         if !(is_x86_feature_detected!("avx512vl")
@@ -402,7 +401,6 @@ mod tests {
     /// length from 0 to 4200 from three starts: the ladder, the tier's mid fold, `v4`'s loop from
     /// 1 KiB and the long fold from 4 KiB.
     #[test]
-    #[cfg(feature = "std")]
     #[cfg_attr(miri, ignore)]
     fn ice_lake_entry_tier_matches_software() {
         if !(is_x86_feature_detected!("avx512vl")

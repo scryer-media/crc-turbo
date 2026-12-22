@@ -2,12 +2,20 @@
 
 #![allow(dead_code)]
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+#[cfg(any(
+    crc_turbo_arch = "x86",
+    crc_turbo_arch = "x86_64",
+    crc_turbo_arch = "aarch64"
+))]
 use crate::enums::Reflector;
 
 use crate::CrcParams;
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+#[cfg(any(
+    crc_turbo_arch = "x86",
+    crc_turbo_arch = "x86_64",
+    crc_turbo_arch = "aarch64"
+))]
 use crate::structs::CrcState;
 
 use core::ops::BitXor;
@@ -32,7 +40,11 @@ pub(crate) trait CrcCalculator {
     fn calculate(state: u64, data: &[u8], params: &CrcParams) -> u64;
 }
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+#[cfg(any(
+    crc_turbo_arch = "x86",
+    crc_turbo_arch = "x86_64",
+    crc_turbo_arch = "aarch64"
+))]
 /// Trait defining architecture-specific SIMD operations for CRC calculation
 pub trait ArchOps: Sized + Copy + Clone {
     /// The SIMD vector type used by this architecture
@@ -279,7 +291,11 @@ pub trait ArchOps: Sized + Copy + Clone {
     ) -> Self::Vector;
 }
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+#[cfg(any(
+    crc_turbo_arch = "x86",
+    crc_turbo_arch = "x86_64",
+    crc_turbo_arch = "aarch64"
+))]
 /// Enhanced CrcWidth trait with additional operations for generic CRC implementation
 pub trait EnhancedCrcWidth: CrcWidth {
     /// Load constants specific to CRC width

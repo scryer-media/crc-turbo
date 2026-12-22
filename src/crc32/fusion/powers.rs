@@ -5,12 +5,12 @@
     target_arch = "aarch64",
     target_arch = "x86",
     target_arch = "x86_64",
-    all(target_arch = "arm", feature = "std")
+    crc_turbo_arm_kernels
 ))]
 
 #[cfg(any(target_arch = "aarch64", target_arch = "arm", target_arch = "x86_64"))]
 use crate::crc32::consts::CRC32_ISCSI;
-#[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
+#[cfg(any(target_arch = "aarch64", crc_turbo_arm_kernels))]
 use crate::crc32::consts::CRC32_ISO_HDLC;
 
 /// `a * x mod P`, in the reflected order where `x^0` is the top bit, `poly` reflected.
@@ -66,7 +66,7 @@ pub(crate) const fn iscsi_fold_keys(distance: usize) -> [u64; 2] {
 }
 
 /// [`fold_keys`] for CRC-32/ISO-HDLC.
-#[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
+#[cfg(any(target_arch = "aarch64", crc_turbo_arm_kernels))]
 pub(crate) const fn iso_hdlc_fold_keys(distance: usize) -> [u64; 2] {
     fold_keys(distance, (CRC32_ISO_HDLC.poly as u32).reverse_bits())
 }

@@ -2,10 +2,9 @@
 
 //! This module provides x86-specific implementations of the ArchOps trait.
 
-#![cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#![cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 
 pub(crate) mod avx2_vpclmulqdq;
-#[cfg(feature = "std")]
 pub(crate) mod iso_hdlc_ecore;
 pub(crate) mod iso_hdlc_xmm;
 pub(crate) mod short_asm;

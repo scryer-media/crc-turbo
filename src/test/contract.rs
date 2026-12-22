@@ -4,7 +4,7 @@
 //! table-driven implementation: every start alignment, no reads outside the input, and a
 //! digest split anywhere. Requested in crc-fast#64 by GiorgioRegni.
 
-#![cfg(all(test, feature = "std"))]
+#![cfg(test)]
 
 use rand::{rng, RngExt};
 

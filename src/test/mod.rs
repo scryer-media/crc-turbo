@@ -13,7 +13,6 @@ mod params_placement;
 mod stack_use;
 mod structs;
 
-#[cfg(feature = "std")]
 std::thread_local! {
     /// The address of the last `CrcParams` the accelerated calculator was handed on this thread,
     /// for [`params_placement`].

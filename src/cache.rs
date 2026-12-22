@@ -213,14 +213,19 @@ pub(crate) fn clear_cache() {
 }
 
 /// The number of parameter sets the cache holds.
-#[cfg(all(test, feature = "std"))]
-pub(crate) fn cached_key_sets() -> usize {
-    get_cache().read().map(|cache| cache.len()).unwrap_or(0)
+#[cfg(all(test, any(feature = "std", feature = "cache")))]
+fn cached_key_sets() -> usize {
+    #[cfg(feature = "std")]
+    let len = get_cache().read().map_or(0, |cache| cache.len());
+    #[cfg(not(feature = "std"))]
+    let len = get_cache().read().len();
+    len
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(any(feature = "std", feature = "cache"))]
     use std::collections::HashSet;
 
     /// Past the cap, keys are still right but no longer stored. Other tests may clear the cache
@@ -229,7 +234,7 @@ mod tests {
     /// Skipped under Miri for time, like the allocation stress test: it generates over a
     /// thousand key sets.
     #[test]
-    #[cfg(feature = "std")]
+    #[cfg(any(feature = "std", feature = "cache"))]
     #[cfg_attr(miri, ignore)]
     fn the_key_cache_stops_growing_at_its_cap() {
         let extra = 64;
@@ -251,6 +256,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(any(feature = "std", feature = "cache"))]
     fn test_cache_key_creation() {
         let key1 = CrcParamsCacheKey::new(32, 0x04C11DB7, true);
         let key2 = CrcParamsCacheKey::new(64, 0x42F0E1EBA9EA3693, false);
@@ -265,6 +271,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(any(feature = "std", feature = "cache"))]
     fn test_cache_key_equality() {
         let key1 = CrcParamsCacheKey::new(32, 0x04C11DB7, true);
         let key2 = CrcParamsCacheKey::new(32, 0x04C11DB7, true);
@@ -286,6 +293,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(any(feature = "std", feature = "cache"))]
     fn test_cache_key_hashing() {
         let key1 = CrcParamsCacheKey::new(32, 0x04C11DB7, true);
         let key2 = CrcParamsCacheKey::new(32, 0x04C11DB7, true);
@@ -494,6 +502,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(any(feature = "std", feature = "cache"))]
     fn test_cache_key_debug_and_clone() {
         let key = CrcParamsCacheKey::new(32, 0x04C11DB7, true);
 

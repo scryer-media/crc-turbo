@@ -3,7 +3,11 @@
 //! This module provides the CRC-32 algorithm implementations for areas where it differs from
 //! CRC-64.
 
-#![cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+#![cfg(any(
+    crc_turbo_arch = "x86",
+    crc_turbo_arch = "x86_64",
+    crc_turbo_arch = "aarch64"
+))]
 
 use crate::enums::Reflector;
 use crate::structs::CrcState;

@@ -9,7 +9,7 @@
 //! process: a debug build crashed in `checksum`. The test runs every algorithm over the lengths
 //! that reach each kernel on a thread with a fixed small stack. It checks a size, not a time.
 
-#![cfg(all(feature = "std", not(target_family = "wasm")))]
+#![cfg(not(target_family = "wasm"))]
 
 use crate::test::consts::TEST_ALL_CONFIGS;
 use crate::{checksum, checksum_combine, checksum_zeros, CrcAlgorithm, Digest};

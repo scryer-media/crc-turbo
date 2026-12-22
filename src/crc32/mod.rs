@@ -6,23 +6,22 @@ pub mod algorithm;
 pub mod consts;
 pub(crate) mod width32_ops;
 
-#[cfg(all(
-    feature = "std",
-    any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")
+#[cfg(any(
+    crc_turbo_arch = "x86",
+    crc_turbo_arch = "x86_64",
+    crc_turbo_arch = "aarch64"
 ))]
 pub(crate) mod fusion;
 
 /// Powers of x modulo the CRC-32 polynomials, at compile time. Outside `fusion` because the
-/// x86 short folds derive their keys from it without `std`.
+/// x86 short folds and the 32-bit arm kernels derive their keys from it too.
 #[cfg(any(
-    target_arch = "x86",
-    target_arch = "x86_64",
-    target_arch = "aarch64",
-    all(target_arch = "arm", feature = "std")
+    crc_turbo_arch = "x86",
+    crc_turbo_arch = "x86_64",
+    crc_turbo_arch = "aarch64",
+    crc_turbo_arm_kernels
 ))]
 #[path = "fusion/powers.rs"]
-// Without `std` only the short folds use it, and only `x_to_the`
-#[cfg_attr(not(feature = "std"), allow(dead_code))]
 pub(crate) mod powers;
 
 #[cfg(test)]

@@ -13,13 +13,13 @@
 //! detection of its own.
 
 mod aarch64;
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[cfg(any(crc_turbo_arch = "x86_64", crc_turbo_arch = "aarch64"))]
 pub(crate) use super::powers;
 mod x86;
 
 /// Whether this CPU is one of Intel's E-core parts, [`x86::CpuId::is_intel_ecore`]: the CPUs
 /// whose dispatch takes the E-core plans, under the ISA tier.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 pub(crate) fn is_intel_ecore() -> bool {
     x86::CpuId::detect().is_intel_ecore()
 }
@@ -27,7 +27,7 @@ pub(crate) fn is_intel_ecore() -> bool {
 /// Whether this CPU is a Sapphire Rapids or Emerald Rapids server,
 /// [`x86::CpuId::is_sapphire_rapids`]: the CPUs whose `x86_64-avx512-vpclmulqdq` tier takes
 /// CRC-32/ISO-HDLC's 512-bit cascade from 256 bytes, see `crate::arch::choose_iso_hdlc`.
-#[cfg(target_arch = "x86_64")]
+#[cfg(crc_turbo_arch = "x86_64")]
 pub(crate) fn is_sapphire_rapids() -> bool {
     x86::CpuId::detect().is_sapphire_rapids()
 }
@@ -35,7 +35,7 @@ pub(crate) fn is_sapphire_rapids() -> bool {
 /// Whether this CPU is an Ice Lake server, Intel family 6 models 0x6a and 0x6c: the CPUs whose
 /// `x86_64-avx512-vpclmulqdq` tier takes fast-crc32's `v4` loop for CRC-32/ISO-HDLC from 1 KiB,
 /// see `crate::arch::choose_iso_hdlc`.
-#[cfg(target_arch = "x86_64")]
+#[cfg(crc_turbo_arch = "x86_64")]
 pub(crate) fn is_ice_lake_server() -> bool {
     x86::CpuId::detect().is_ice_lake_server()
 }
@@ -43,7 +43,7 @@ pub(crate) fn is_ice_lake_server() -> bool {
 /// Whether this CPU is AMD family 0x17 (Zen, Zen+, Zen 2): the CPUs whose SSE tier with AVX takes
 /// the assembly of libdeflate's `crc32_pclmul_avx` for CRC-32/ISO-HDLC checksums from 16 bytes
 /// to 1 KiB, see `crate::arch::choose_iso_hdlc`.
-#[cfg(target_arch = "x86_64")]
+#[cfg(crc_turbo_arch = "x86_64")]
 pub(crate) fn is_amd_family_17() -> bool {
     x86::CpuId::detect().is_amd_family_17()
 }
@@ -53,19 +53,19 @@ pub(crate) fn is_amd_family_17() -> bool {
 /// one with Neoverse V2's plan ([`aarch64::Core`]). The byte carries
 /// the choice itself and publishes nothing else, and every thread that makes it makes the same
 /// one.
-#[cfg(all(feature = "std", target_arch = "aarch64"))]
+#[cfg(crc_turbo_arch = "aarch64")]
 static AARCH64_KERNEL: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 
 /// Makes the aarch64 kernel's choice and stores it in [`AARCH64_KERNEL`].
 #[cold]
-#[cfg(all(feature = "std", target_arch = "aarch64"))]
+#[cfg(crc_turbo_arch = "aarch64")]
 fn choose_aarch64_kernel() {
     use aarch64::FusionKernel;
 
     let tier = crate::feature_detection::get_arch_ops().get_tier();
     let kernel = aarch64::select_kernel(
         tier,
-        std::arch::is_aarch64_feature_detected!("crc"),
+        crate::feature_detection::aarch64_detected!("crc"),
         aarch64::Core::from_midr(read_midr()),
     );
     let byte = match kernel {
@@ -78,18 +78,29 @@ fn choose_aarch64_kernel() {
 }
 
 /// The first CPU's `MIDR_EL1`, as Linux publishes it in sysfs, or 0 where it cannot be read:
-/// another OS, or a kernel or sandbox without the file. Read once, when the kernel is chosen.
+/// another OS, or a kernel or sandbox without the file. Read once, when the kernel is chosen,
+/// with direct system calls in a build without `std`.
 /// The file rather than `mrs`, which traps unless the kernel emulates it (`HWCAP_CPUID`).
 #[cold]
-#[cfg(all(feature = "std", target_arch = "aarch64"))]
+#[cfg(crc_turbo_arch = "aarch64")]
 fn read_midr() -> u64 {
     // Miri's isolation has no files: there the core is unknown, as on a kernel without the file
-    #[cfg(all(any(target_os = "linux", target_os = "android"), not(miri)))]
+    #[cfg(all(
+        feature = "std",
+        any(target_os = "linux", target_os = "android"),
+        not(miri)
+    ))]
     {
-        std::fs::read_to_string("/sys/devices/system/cpu/cpu0/regs/identification/midr_el1")
-            .ok()
-            .and_then(|s| u64::from_str_radix(s.trim().trim_start_matches("0x"), 16).ok())
-            .unwrap_or(0)
+        std::fs::read("/sys/devices/system/cpu/cpu0/regs/identification/midr_el1")
+            .map_or(0, |text| crate::feature_detection::midr_from_sysfs(&text))
+    }
+    #[cfg(all(
+        not(feature = "std"),
+        any(target_os = "linux", target_os = "android"),
+        not(miri)
+    ))]
+    {
+        crate::arch::linux::first_cpu_midr()
     }
     #[cfg(not(all(any(target_os = "linux", target_os = "android"), not(miri))))]
     {
@@ -106,7 +117,7 @@ macro_rules! aarch64_entry {
     ($(#[$doc:meta])* $name:ident, $slow:ident, $with:ident, $params:path) => {
         $(#[$doc])*
         #[inline(always)]
-        #[cfg(all(feature = "std", target_arch = "aarch64"))]
+        #[cfg(crc_turbo_arch = "aarch64")]
         pub(crate) fn $name<const XOROUT: u32>(state: u32, data: &[u8]) -> Option<u32> {
             use core::sync::atomic::Ordering;
 
@@ -127,7 +138,7 @@ macro_rules! aarch64_entry {
         /// [`$name`] before the choice is made, which makes it and goes back, and where the
         /// choice is none, which takes the folding path.
         #[inline(never)]
-        #[cfg(all(feature = "std", target_arch = "aarch64"))]
+        #[cfg(crc_turbo_arch = "aarch64")]
         fn $slow<const XOROUT: u32>(state: u32, data: &[u8]) -> u32 {
             use core::sync::atomic::Ordering;
 
@@ -170,12 +181,30 @@ aarch64_entry!(
 /// instructions; nothing else of the plan is read for it. A nonzero value is only ever stored
 /// after detecting SSE4.2, the E-core value only after detecting AVX2 and PCLMULQDQ too, and every
 /// thread that stores one stores the same.
-#[cfg(all(feature = "std", any(target_arch = "x86", target_arch = "x86_64")))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 static ISCSI_DIRECT_END: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
 /// x86's CRC-32/ISCSI plan, made once, or `None` where the CPU has no kernel.
-#[cfg(all(feature = "std", any(target_arch = "x86", target_arch = "x86_64")))]
+#[cfg(all(
+    feature = "std",
+    any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64")
+))]
 static ISCSI_PLAN: std::sync::OnceLock<Option<x86::IscsiPlan>> = std::sync::OnceLock::new();
+#[cfg(all(
+    not(feature = "std"),
+    any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64")
+))]
+static ISCSI_PLAN: spin::Once<Option<x86::IscsiPlan>> = spin::Once::new();
+
+/// Makes the plan with `make` unless it is made already.
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
+#[inline(always)]
+fn iscsi_plan_init(make: impl FnOnce() -> Option<x86::IscsiPlan>) {
+    #[cfg(feature = "std")]
+    ISCSI_PLAN.get_or_init(make);
+    #[cfg(not(feature = "std"))]
+    ISCSI_PLAN.call_once(make);
+}
 
 /// CRC-32/ISCSI through this CPU's plan, with `XOROUT` applied to the result: the CRC32
 /// instruction alone for a short buffer, the fusion kernel after that, or the folding path where
@@ -188,7 +217,7 @@ static ISCSI_PLAN: std::sync::OnceLock<Option<x86::IscsiPlan>> = std::sync::Once
 /// is a tail call: the call site carries no fold of its own, keeps nothing live across a call,
 /// and sets up no frame, on the short arm or the other.
 #[inline(always)]
-#[cfg(all(feature = "std", any(target_arch = "x86", target_arch = "x86_64")))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 pub(crate) fn crc32_iscsi<const XOROUT: u32>(state: u32, data: &[u8]) -> Option<u32> {
     use core::sync::atomic::Ordering;
 
@@ -200,7 +229,7 @@ pub(crate) fn crc32_iscsi<const XOROUT: u32>(state: u32, data: &[u8]) -> Option<
 
     // Intel's E-cores, told apart by the value already loaded: their window, out of line, so that
     // every other plan reads nothing more and adds one compare
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(crc_turbo_arch = "x86_64")]
     if x86::is_ecore_entry_end(end) {
         return Some(crc32_iscsi_ecore::<XOROUT>(state, data));
     }
@@ -214,7 +243,7 @@ pub(crate) fn crc32_iscsi<const XOROUT: u32>(state: u32, data: &[u8]) -> Option<
 /// below that limit to the CRC32 instruction alone; anything longer to the plan.
 /// [`x86::ecore_window`] picks.
 #[inline(never)]
-#[cfg(all(feature = "std", target_arch = "x86_64"))]
+#[cfg(crc_turbo_arch = "x86_64")]
 fn crc32_iscsi_ecore<const XOROUT: u32>(state: u32, data: &[u8]) -> u32 {
     let (ptr, len) = (data.as_ptr(), data.len());
     // SAFETY: only the E-core plan stores the entry end that leads here, after detecting AVX2,
@@ -230,7 +259,7 @@ fn crc32_iscsi_ecore<const XOROUT: u32>(state: u32, data: &[u8]) -> u32 {
 /// are tail jumps and the window's own call is the fall-through: inlined, the CRC32 loop put the
 /// jump to the plan ahead of the window and every call through it took a branch more.
 #[inline(never)]
-#[cfg(all(feature = "std", target_arch = "x86_64"))]
+#[cfg(crc_turbo_arch = "x86_64")]
 fn crc32_iscsi_ecore_direct<const XOROUT: u32>(state: u32, data: &[u8]) -> u32 {
     // SAFETY: reached only from the E-core plan's entry, after detecting SSE4.2
     unsafe { x86::crc32_iscsi_direct(state, data) ^ XOROUT }
@@ -241,7 +270,7 @@ fn crc32_iscsi_ecore_direct<const XOROUT: u32>(state: u32, data: &[u8]) -> u32 {
 /// [`iscsi_first_call`]; that and the folding path are jumps out of here, so the only call it
 /// makes on its way to the kernel is the kernel.
 #[inline(never)]
-#[cfg(all(feature = "std", any(target_arch = "x86", target_arch = "x86_64")))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 fn crc32_iscsi_planned<const XOROUT: u32>(state: u32, data: &[u8]) -> u32 {
     let Some(plan) = ISCSI_PLAN.get() else {
         return iscsi_first_call::<XOROUT>(state, data);
@@ -269,16 +298,16 @@ fn crc32_iscsi_planned<const XOROUT: u32>(state: u32, data: &[u8]) -> u32 {
 /// and goes back.
 #[cold]
 #[inline(never)]
-#[cfg(all(feature = "std", any(target_arch = "x86", target_arch = "x86_64")))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 fn iscsi_first_call<const XOROUT: u32>(state: u32, data: &[u8]) -> u32 {
     use core::sync::atomic::Ordering;
 
-    ISCSI_PLAN.get_or_init(|| {
+    iscsi_plan_init(|| {
         let tier = crate::feature_detection::get_arch_ops().get_tier();
         let kernel = x86::select_iscsi_kernel(
             tier,
-            std::arch::is_x86_feature_detected!("sse4.2"),
-            std::arch::is_x86_feature_detected!("avx2"),
+            crate::feature_detection::x86_detected!("sse4.2"),
+            crate::feature_detection::x86_detected!("avx2"),
         )?;
         let plan = x86::iscsi_plan(kernel, tier, x86::CpuId::detect());
         ISCSI_DIRECT_END.store(plan.entry_end(), Ordering::Relaxed);
@@ -292,7 +321,7 @@ fn iscsi_first_call<const XOROUT: u32>(state: u32, data: &[u8]) -> u32 {
 /// [`crc32_iscsi_planned`]'s folding path, out of line: inlined, the tier's dispatch it carries
 /// would have every call to the kernel save registers first.
 #[inline(never)]
-#[cfg(all(feature = "std", any(target_arch = "x86", target_arch = "x86_64")))]
+#[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 fn iscsi_fold<const XOROUT: u32>(state: u32, data: &[u8]) -> u32 {
     // SAFETY: the tier's entry is the one detection selected
     let crc = unsafe {
