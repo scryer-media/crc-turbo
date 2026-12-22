@@ -524,6 +524,30 @@ own changelog up to the fork point continues below, unchanged.
 - `Digest::combine` wraps the byte count instead of overflowing, and the
   public table generators assert their width.
 
+### CRC-5, CRC-8 and CRC-31
+
+- All catalogued variants of CRC-5, CRC-8 and CRC-31 are supported, with
+  custom parameters for widths 5, 8, 16, 31, 32 and 64. They reuse the
+  scaled 32-bit folding kernels on x86, x86_64 and aarch64 and the table
+  fallback elsewhere; `CrcAlgorithm`, the C enum and the C header gain their
+  variants, and `checksum_combine`, `CrcCombine` and `Digest` handle the
+  narrow widths. From the crc-fast-rust fork (see CONTRIBUTORS.md). See 1.15.0.
+
+## 1.15.0 - 2026-12-22
+
+### Added
+
+- CRC-5, CRC-8 and CRC-31 support: all 24 catalogued variants (3 CRC-5,
+  20 CRC-8, CRC-31/PHILIPS) are built in, and custom parameters accept
+  widths 5, 8, 16, 31, 32 and 64. The new widths use the existing scaled
+  32-bit folding kernels on x86, x86_64 and aarch64, and the table fallback
+  elsewhere. `CrcAlgorithm`, `CrcTurboAlgorithm` and the C header gain the
+  variants; `checksum_combine`, `CrcCombine` and `Digest` (with `output_size`
+  rounded up to whole bytes) support them. The software tables grow from
+  fifty algorithms (664 KiB) to seventy-four (1,048 KiB).
+- Ported from the crc-fast-rust fork's CRC-5/8/31 work, credited in
+  CONTRIBUTORS.md.
+
 ## 1.14.0 - 2026-12-21
 
 A build without `std` runs the same kernels as a `std` build on x86, x86_64,

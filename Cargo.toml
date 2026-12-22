@@ -1,6 +1,6 @@
 [package]
 name = "crc-turbo"
-version = "1.14.0"
+version = "1.15.0"
 edition = "2021"
 authors = ["Don MacAskill", "NZB Man"]
 # src/combine.rs carries Zlib-licensed code; its notice is in that file.
@@ -9,7 +9,7 @@ keywords = ["crc", "checksum", "simd", "accelerated", "fast"]
 categories = ["algorithms", "encoding", "hardware-support"]
 homepage = "https://github.com/scryer-media/crc-turbo"
 repository = "https://github.com/scryer-media/crc-turbo"
-description = "SIMD-accelerated CRC-16, CRC-32 and CRC-64 for every known variant, with a C-compatible library; a maintained fork of crc-fast"
+description = "SIMD-accelerated CRC-5, CRC-8, CRC-16, CRC-31, CRC-32 and CRC-64 for every known variant, with a C-compatible library; a maintained fork of crc-fast"
 readme = "README.md"
 # Repository scaffolding that has no business in the crate archive.
 exclude = [".github/", ".githooks/", ".gitleaks.toml", ".gitattributes", ".kiro/", "renovate.json", "AGENTS.md", ".cargo/", "xtask/", "fuzz/", "wasm-size/", "rust-toolchain.toml", "Makefile", "docs/", "codegen/"]

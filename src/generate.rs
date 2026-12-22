@@ -244,7 +244,10 @@ const CRC64_EXPONENTS: [u64; 23] = [
 pub fn keys(width: u8, poly: u64, reflected: bool) -> [u64; 23] {
     let mut keys: [u64; 23] = [0; 23];
 
-    let exponents = if 16 == width {
+    let exponents = if 5 == width || 8 == width || 31 == width {
+        // Scaled to 32-bit space, same as CRC-32
+        CRC32_EXPONENTS
+    } else if 16 == width {
         CRC16_EXPONENTS
     } else if 32 == width {
         CRC32_EXPONENTS
@@ -254,9 +257,18 @@ pub fn keys(width: u8, poly: u64, reflected: bool) -> [u64; 23] {
         panic!("Unsupported width: {width}",);
     };
 
-    let poly = if 16 == width {
+    let poly = if 5 == width {
+        // CRC-5 scaled to 32-bit space: shift left 27 and set bit 32
+        (poly << 27) | (1u64 << 32)
+    } else if 8 == width {
+        // CRC-8 scaled to 32-bit space: shift left 24 and set bit 32
+        (poly << 24) | (1u64 << 32)
+    } else if 16 == width {
         // CRC-16 uses a 17-bit polynomial (16 bits + implicit leading 1) scaled to 32-bit space
         (poly << 16) | (1u64 << 32)
+    } else if 31 == width {
+        // CRC-31 scaled to 32-bit space: shift left 1 and set bit 32
+        (poly << 1) | (1u64 << 32)
     } else if 32 == width {
         poly | (1u64 << 32)
     } else {
@@ -275,7 +287,7 @@ pub fn keys(width: u8, poly: u64, reflected: bool) -> [u64; 23] {
 }
 
 /// The 64-bit Barrett quotient that the final reduction of a CRC computed in 32-bit space
-/// (CRC-32, and CRC-16 scaled to it) uses; 0 for CRC-64.
+/// (CRC-5, CRC-8, CRC-16, CRC-31 and CRC-32) uses; 0 for CRC-64.
 ///
 /// Reflected, it is floor(x^95 / P(x)), bit-reflected. Forward, it is floor(x^96 / P(x)) less
 /// its leading x^64, which the reduction adds back with an XOR. Either lets the final reduction
@@ -287,11 +299,11 @@ pub fn keys(width: u8, poly: u64, reflected: bool) -> [u64; 23] {
 /// Its slot, `keys[0]`, had been unused, so key tables built before it hold 0 there, and the
 /// reduction takes the four-multiply path for them.
 fn barrett_quotient_96(width: u8, polynomial: u64, reflected: bool) -> u64 {
-    if !(width == 16 || width == 32) {
+    if !matches!(width, 5 | 8 | 16 | 31 | 32) {
         return 0;
     }
 
-    // `polynomial` is the 33-bit P(x), leading term included, for both widths here.
+    // `polynomial` is the 33-bit P(x), leading term included, for these widths.
     let degree = if reflected { 95 } else { 96 };
     let mut remainder: u128 = 1 << degree;
     let mut quotient: u128 = 0;
@@ -311,7 +323,7 @@ fn barrett_quotient_96(width: u8, polynomial: u64, reflected: bool) -> u64 {
 }
 
 fn key(width: u8, poly: u64, reflected: bool, exponent: u64) -> u64 {
-    if width == 16 {
+    if width == 5 || width == 8 || width == 16 || width == 31 {
         crc16_key(exponent, reflected, poly)
     } else if width == 32 {
         crc32_key(exponent, reflected, poly)
@@ -460,8 +472,14 @@ fn crc64_key(exponent: u64, reflected: bool, polynomial: u64) -> u64 {
 }
 
 fn polynomial(width: u8, polynomial: u64, reflected: bool) -> u64 {
-    if width == 16 {
+    if width == 5 {
+        crc5_polynomial(polynomial, reflected)
+    } else if width == 8 {
+        crc8_polynomial(polynomial, reflected)
+    } else if width == 16 {
         crc16_polynomial(polynomial, reflected)
+    } else if width == 31 {
+        crc31_polynomial(polynomial, reflected)
     } else if width == 32 {
         crc32_polynomial(polynomial, reflected)
     } else if width == 64 {
@@ -469,6 +487,38 @@ fn polynomial(width: u8, polynomial: u64, reflected: bool) -> u64 {
     } else {
         panic!("Unsupported width: {width}",);
     }
+}
+
+/// Formats a CRC-5 scaled polynomial for reflected PCLMULQDQ operations.
+fn crc5_polynomial(polynomial: u64, reflected: bool) -> u64 {
+    if !reflected {
+        return polynomial;
+    }
+    // Extract original 5-bit poly from scaled polynomial (poly << 27 | 1 << 32)
+    let original_poly = ((polynomial >> 27) & 0x1F) as u8;
+    let reversed = original_poly.reverse_bits() >> 3;
+    ((reversed as u64) << 1) | 1
+}
+
+/// Formats a CRC-8 scaled polynomial for reflected PCLMULQDQ operations.
+fn crc8_polynomial(polynomial: u64, reflected: bool) -> u64 {
+    if !reflected {
+        return polynomial;
+    }
+    // Extract original 8-bit poly from scaled polynomial (poly << 24 | 1 << 32)
+    let original_poly = ((polynomial >> 24) & 0xFF) as u8;
+    ((original_poly.reverse_bits() as u64) << 1) | 1
+}
+
+/// Formats a CRC-31 scaled polynomial for reflected PCLMULQDQ operations.
+fn crc31_polynomial(polynomial: u64, reflected: bool) -> u64 {
+    if !reflected {
+        return polynomial;
+    }
+    // Extract original 31-bit poly from scaled polynomial (poly << 1 | 1 << 32)
+    let original_poly = ((polynomial >> 1) & 0x7FFF_FFFF) as u32;
+    let reversed = bit_reverse(original_poly) >> 1;
+    ((reversed as u64) << 1) | 1
 }
 
 /// Formats a CRC-16 polynomial for use in PCLMULQDQ operations.
@@ -564,7 +614,10 @@ fn crc64_polynomial(polynomial: u64, reflected: bool) -> u64 {
 }
 
 fn mu(width: u8, polynomial: u64, reflected: bool) -> u64 {
-    if width == 16 {
+    if width == 5 || width == 8 || width == 31 {
+        // Scaled to 32-bit space, same as CRC-32
+        crc32_mu(polynomial, reflected)
+    } else if width == 16 {
         crc16_mu(polynomial, reflected)
     } else if width == 32 {
         crc32_mu(polynomial, reflected)

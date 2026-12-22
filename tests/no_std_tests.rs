@@ -141,8 +141,8 @@ fn test_no_std_errors_are_values() {
     use crc_turbo::{try_checksum, CrcCombine, CrcError, CrcParams};
 
     assert_eq!(
-        CrcParams::try_new("CRC-8/CUSTOM", 8, 0x07, 0, false, 0, 0xf4).unwrap_err(),
-        CrcError::UnsupportedWidth(8)
+        CrcParams::try_new("CRC-7/CUSTOM", 7, 0x07, 0, false, 0, 0).unwrap_err(),
+        CrcError::UnsupportedWidth(7)
     );
     assert_eq!(
         try_checksum(CrcAlgorithm::CrcCustom, b"123456789").unwrap_err(),
