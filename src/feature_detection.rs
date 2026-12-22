@@ -375,49 +375,91 @@ pub(crate) struct X86Cpu {
 
 #[cfg(any(test, crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]
 impl X86Cpu {
-    /// The features of a CPU from its CPUID leaves and the operating system's `XCR0`, by the
-    /// rules `is_x86_feature_detected!` follows: `max_leaf` is leaf 0's EAX, `leaf1_ecx` leaf
-    /// 1's ECX, `leaf7_ebx` and `leaf7_ecx` leaf 7 subleaf 0's, read as zero below leaf 7, and
-    /// `xcr0` is `None` where the CPU does not report OSXSAVE.
+    /// The features of a CPU from its CPUID leaves and the operating system's `XCR0`:
+    /// `max_leaf` is leaf 0's EAX, `leaf1_ecx` and `leaf1_edx` are leaf 1's, `leaf7_ebx` and
+    /// `leaf7_ecx` leaf 7 subleaf 0's, a leaf above `max_leaf` is read as zero, and `xcr0` is
+    /// `None` where the CPU does not report OSXSAVE.
     ///
-    /// A vector extension counts only when the operating system saves its registers: the AVX
-    /// ones need `XCR0`'s SSE and AVX state bits, the AVX-512 ones its opmask and ZMM bits too.
+    /// Every feature needs its own CPUID bit. SSE4.1 and SSE4.2 need nothing else, and the
+    /// others need what they build on, which a hypervisor may have masked:
+    ///
+    /// - PCLMULQDQ: SSE and SSE2.
+    /// - AVX: SSE through SSE4.2, XSAVE and OSXSAVE, and `XCR0`'s SSE and AVX state bits, by
+    ///   which the operating system saves the registers.
+    /// - AVX2: AVX. VPCLMULQDQ: AVX and PCLMULQDQ.
+    /// - AVX512F: AVX2, FMA, F16C, and `XCR0`'s opmask and ZMM state bits. AVX512BW and
+    ///   AVX512VL: AVX512F.
+    ///
+    /// These rules are stricter than `is_x86_feature_detected!`'s, which leaves most of the
+    /// prerequisites out, so no feature is reported that it would not report.
     #[cfg(any(test, not(feature = "std")))]
     #[cfg_attr(not(any(test, target_feature = "sse2")), allow(dead_code))]
     pub(crate) const fn from_leaves(
         max_leaf: u32,
         leaf1_ecx: u32,
+        leaf1_edx: u32,
         leaf7_ebx: u32,
         leaf7_ecx: u32,
         xcr0: Option<u64>,
     ) -> Self {
-        const fn bit(register: u32, bit: u32) -> bool {
-            register & (1 << bit) != 0
+        // Leaf 1, EDX: SSE and SSE2
+        const SSE_SSE2: u32 = 1 << 25 | 1 << 26;
+        // Leaf 1, ECX
+        const PCLMULQDQ: u32 = 1 << 1;
+        const SSE41: u32 = 1 << 19;
+        const SSE42: u32 = 1 << 20;
+        const SSE3_TO_SSE42: u32 = 1 << 0 | 1 << 9 | SSE41 | SSE42;
+        const FMA_F16C: u32 = 1 << 12 | 1 << 29;
+        const XSAVE_OSXSAVE: u32 = 1 << 26 | 1 << 27;
+        const AVX: u32 = 1 << 28;
+        // Leaf 7, EBX and ECX
+        const AVX2: u32 = 1 << 5;
+        const AVX512F: u32 = 1 << 16;
+        const AVX512BW: u32 = 1 << 30;
+        const AVX512VL: u32 = 1 << 31;
+        const VPCLMULQDQ: u32 = 1 << 10;
+        // `XCR0`: SSE and AVX state, then opmask and ZMM state
+        const YMM_STATE: u64 = 0x06;
+        const ZMM_STATE: u64 = 0xe0;
+
+        const fn has(register: u32, bits: u32) -> bool {
+            register & bits == bits
         }
 
+        let (leaf1_ecx, leaf1_edx) = if max_leaf >= 1 {
+            (leaf1_ecx, leaf1_edx)
+        } else {
+            (0, 0)
+        };
         let (leaf7_ebx, leaf7_ecx) = if max_leaf >= 7 {
             (leaf7_ebx, leaf7_ecx)
         } else {
             (0, 0)
         };
-        // XSAVE and OSXSAVE, then the state the operating system enabled
         let xcr0 = match xcr0 {
-            Some(xcr0) if bit(leaf1_ecx, 26) && bit(leaf1_ecx, 27) => xcr0,
+            Some(xcr0) if has(leaf1_ecx, XSAVE_OSXSAVE) => xcr0,
             _ => 0,
         };
-        let os_avx = xcr0 & 0x06 == 0x06;
-        let os_avx512 = os_avx && xcr0 & 0xe0 == 0xe0;
+
+        let sse2 = has(leaf1_edx, SSE_SSE2);
+        let pclmulqdq = sse2 && has(leaf1_ecx, PCLMULQDQ);
+        let avx = sse2 && has(leaf1_ecx, SSE3_TO_SSE42 | AVX) && xcr0 & YMM_STATE == YMM_STATE;
+        let avx2 = avx && has(leaf7_ebx, AVX2);
+        let avx512f = avx2
+            && has(leaf1_ecx, FMA_F16C)
+            && has(leaf7_ebx, AVX512F)
+            && xcr0 & ZMM_STATE == ZMM_STATE;
 
         Self {
-            pclmulqdq: bit(leaf1_ecx, 1),
-            sse41: bit(leaf1_ecx, 19),
-            sse42: bit(leaf1_ecx, 20),
-            avx: os_avx && bit(leaf1_ecx, 28),
-            avx2: os_avx && bit(leaf7_ebx, 5),
-            vpclmulqdq: os_avx && bit(leaf7_ecx, 10),
-            avx512f: os_avx512 && bit(leaf7_ebx, 16),
-            avx512bw: os_avx512 && bit(leaf7_ebx, 30),
-            avx512vl: os_avx512 && bit(leaf7_ebx, 31),
+            pclmulqdq,
+            sse41: has(leaf1_ecx, SSE41),
+            sse42: has(leaf1_ecx, SSE42),
+            avx,
+            avx2,
+            vpclmulqdq: avx && pclmulqdq && has(leaf7_ecx, VPCLMULQDQ),
+            avx512f,
+            avx512bw: avx512f && has(leaf7_ebx, AVX512BW),
+            avx512vl: avx512f && has(leaf7_ebx, AVX512VL),
         }
     }
 
@@ -521,7 +563,7 @@ impl X86Cpu {
             None
         };
 
-        Self::from_leaves(max_leaf, leaf1.ecx, leaf7.0, leaf7.1, xcr0)
+        Self::from_leaves(max_leaf, leaf1.ecx, leaf1.edx, leaf7.0, leaf7.1, xcr0)
     }
 
     /// The features of either.
@@ -2576,13 +2618,20 @@ mod forced_tier_tests {
 mod x86_cpu_tests {
     use super::*;
 
+    // CPUID leaf 1, EDX
+    const SSE: u32 = 1 << 25;
+    const SSE2: u32 = 1 << 26;
     // CPUID leaf 1, ECX
+    const SSE3: u32 = 1 << 0;
     const PCLMULQDQ: u32 = 1 << 1;
+    const SSSE3: u32 = 1 << 9;
+    const FMA: u32 = 1 << 12;
     const SSE41: u32 = 1 << 19;
     const SSE42: u32 = 1 << 20;
     const XSAVE: u32 = 1 << 26;
     const OSXSAVE: u32 = 1 << 27;
     const AVX: u32 = 1 << 28;
+    const F16C: u32 = 1 << 29;
     // CPUID leaf 7, EBX and ECX
     const AVX2: u32 = 1 << 5;
     const AVX512F: u32 = 1 << 16;
@@ -2594,8 +2643,9 @@ mod x86_cpu_tests {
     const XCR0_AVX: u64 = 0x07;
     const XCR0_AVX512: u64 = 0xe7;
 
-    const SSE_CPU: u32 = PCLMULQDQ | SSE41 | SSE42;
-    const AVX_CPU: u32 = SSE_CPU | XSAVE | OSXSAVE | AVX;
+    const SSE_EDX: u32 = SSE | SSE2;
+    const SSE_CPU: u32 = SSE3 | PCLMULQDQ | SSSE3 | SSE41 | SSE42;
+    const AVX_CPU: u32 = SSE_CPU | FMA | XSAVE | OSXSAVE | AVX | F16C;
     const AVX512_EBX: u32 = AVX2 | AVX512F | AVX512BW | AVX512VL;
 
     /// Checks the tier `cpu` gets in x86_64 code and the one it gets in 32-bit code, on any
@@ -2616,7 +2666,7 @@ mod x86_cpu_tests {
     /// A Westmere: SSE4.2 and PCLMULQDQ, no XSAVE.
     #[test]
     fn an_sse_cpu_has_the_sse_features_alone() {
-        let cpu = X86Cpu::from_leaves(0xb, SSE_CPU, 0, 0, None);
+        let cpu = X86Cpu::from_leaves(0xb, SSE_CPU, SSE_EDX, 0, 0, None);
         assert!(cpu.sse41 && cpu.sse42 && cpu.pclmulqdq);
         assert!(!cpu.avx && !cpu.avx2 && !cpu.vpclmulqdq);
         assert!(!cpu.avx512f && !cpu.avx512bw && !cpu.avx512vl);
@@ -2630,7 +2680,7 @@ mod x86_cpu_tests {
     /// A Haswell: AVX2 without VPCLMULQDQ stays on the SSE tier, with AVX for its entries.
     #[test]
     fn an_avx2_cpu_without_vpclmulqdq() {
-        let cpu = X86Cpu::from_leaves(0xd, AVX_CPU, AVX2, 0, Some(XCR0_AVX));
+        let cpu = X86Cpu::from_leaves(0xd, AVX_CPU, SSE_EDX, AVX2, 0, Some(XCR0_AVX));
         assert!(cpu.avx && cpu.avx2 && !cpu.vpclmulqdq && !cpu.avx512vl);
         assert_tiers(
             cpu,
@@ -2642,7 +2692,7 @@ mod x86_cpu_tests {
     /// A Zen 3 or an Alder Lake: VPCLMULQDQ with AVX2 and no AVX-512.
     #[test]
     fn an_avx2_cpu_with_vpclmulqdq() {
-        let cpu = X86Cpu::from_leaves(0xd, AVX_CPU, AVX2, VPCLMULQDQ, Some(XCR0_AVX));
+        let cpu = X86Cpu::from_leaves(0xd, AVX_CPU, SSE_EDX, AVX2, VPCLMULQDQ, Some(XCR0_AVX));
         assert!(cpu.avx2 && cpu.vpclmulqdq && !cpu.avx512f);
         assert_tiers(
             cpu,
@@ -2654,7 +2704,14 @@ mod x86_cpu_tests {
     /// An Ice Lake, and a Skylake-SP, which has AVX-512 without VPCLMULQDQ.
     #[test]
     fn an_avx512_cpu() {
-        let cpu = X86Cpu::from_leaves(0x1b, AVX_CPU, AVX512_EBX, VPCLMULQDQ, Some(XCR0_AVX512));
+        let cpu = X86Cpu::from_leaves(
+            0x1b,
+            AVX_CPU,
+            SSE_EDX,
+            AVX512_EBX,
+            VPCLMULQDQ,
+            Some(XCR0_AVX512),
+        );
         assert!(cpu.avx512f && cpu.avx512bw && cpu.avx512vl && cpu.vpclmulqdq);
         assert_tiers(
             cpu,
@@ -2662,7 +2719,7 @@ mod x86_cpu_tests {
             PerformanceTier::X86_64Avx2Vpclmulqdq,
         );
 
-        let cpu = X86Cpu::from_leaves(0x16, AVX_CPU, AVX512_EBX, 0, Some(XCR0_AVX512));
+        let cpu = X86Cpu::from_leaves(0x16, AVX_CPU, SSE_EDX, AVX512_EBX, 0, Some(XCR0_AVX512));
         assert!(cpu.avx512vl && !cpu.vpclmulqdq);
         assert_tiers(
             cpu,
@@ -2678,6 +2735,7 @@ mod x86_cpu_tests {
             let cpu = X86Cpu::from_leaves(
                 0x1b,
                 AVX_CPU,
+                SSE_EDX,
                 AVX512_EBX & !missing,
                 VPCLMULQDQ,
                 Some(XCR0_AVX512),
@@ -2695,7 +2753,14 @@ mod x86_cpu_tests {
     /// runs the 256-bit tier.
     #[test]
     fn avx512_needs_the_operating_system_to_save_its_registers() {
-        let cpu = X86Cpu::from_leaves(0x1b, AVX_CPU, AVX512_EBX, VPCLMULQDQ, Some(XCR0_AVX));
+        let cpu = X86Cpu::from_leaves(
+            0x1b,
+            AVX_CPU,
+            SSE_EDX,
+            AVX512_EBX,
+            VPCLMULQDQ,
+            Some(XCR0_AVX),
+        );
         assert!(cpu.avx && cpu.avx2 && cpu.vpclmulqdq);
         assert!(!cpu.avx512f && !cpu.avx512bw && !cpu.avx512vl);
         assert_tiers(
@@ -2709,18 +2774,27 @@ mod x86_cpu_tests {
     /// whose XSAVE bit a hypervisor cleared: the SSE tier, without AVX.
     #[test]
     fn avx_needs_the_operating_system_to_save_its_registers() {
-        let no_ymm = X86Cpu::from_leaves(0x1b, AVX_CPU, AVX512_EBX, VPCLMULQDQ, Some(XCR0_SSE));
+        let no_ymm = X86Cpu::from_leaves(
+            0x1b,
+            AVX_CPU,
+            SSE_EDX,
+            AVX512_EBX,
+            VPCLMULQDQ,
+            Some(XCR0_SSE),
+        );
         let no_osxsave = X86Cpu::from_leaves(
             0x1b,
             AVX_CPU & !OSXSAVE,
+            SSE_EDX,
             AVX512_EBX,
             VPCLMULQDQ,
             Some(XCR0_AVX512),
         );
-        let no_xcr0 = X86Cpu::from_leaves(0x1b, AVX_CPU, AVX512_EBX, VPCLMULQDQ, None);
+        let no_xcr0 = X86Cpu::from_leaves(0x1b, AVX_CPU, SSE_EDX, AVX512_EBX, VPCLMULQDQ, None);
         let no_xsave = X86Cpu::from_leaves(
             0x1b,
             AVX_CPU & !XSAVE,
+            SSE_EDX,
             AVX512_EBX,
             VPCLMULQDQ,
             Some(XCR0_AVX512),
@@ -2739,14 +2813,180 @@ mod x86_cpu_tests {
     /// Leaf 7 is read only where the CPU has it.
     #[test]
     fn a_cpu_without_leaf_7_has_none_of_its_features() {
-        let cpu = X86Cpu::from_leaves(6, AVX_CPU, AVX512_EBX, VPCLMULQDQ, Some(XCR0_AVX512));
+        let cpu = X86Cpu::from_leaves(
+            6,
+            AVX_CPU,
+            SSE_EDX,
+            AVX512_EBX,
+            VPCLMULQDQ,
+            Some(XCR0_AVX512),
+        );
         assert!(cpu.avx && !cpu.avx2 && !cpu.vpclmulqdq && !cpu.avx512vl);
+    }
+
+    const NO_FEATURES: X86Cpu = X86Cpu {
+        sse41: false,
+        sse42: false,
+        pclmulqdq: false,
+        avx: false,
+        avx2: false,
+        vpclmulqdq: false,
+        avx512f: false,
+        avx512bw: false,
+        avx512vl: false,
+    };
+
+    const ALL_FEATURES: X86Cpu = X86Cpu {
+        sse41: true,
+        sse42: true,
+        pclmulqdq: true,
+        avx: true,
+        avx2: true,
+        vpclmulqdq: true,
+        avx512f: true,
+        avx512bw: true,
+        avx512vl: true,
+    };
+
+    /// An Ice Lake whose hypervisor masks the given bits of leaf 1's ECX and EDX and of leaf 7's
+    /// EBX, and still reports the features that build on them.
+    fn masked(leaf1_ecx: u32, leaf1_edx: u32, leaf7_ebx: u32) -> X86Cpu {
+        X86Cpu::from_leaves(
+            0x1b,
+            AVX_CPU & !leaf1_ecx,
+            SSE_EDX & !leaf1_edx,
+            AVX512_EBX & !leaf7_ebx,
+            VPCLMULQDQ,
+            Some(XCR0_AVX512),
+        )
+    }
+
+    /// Leaf 1 is read only where the CPU has it.
+    #[test]
+    fn a_cpu_without_leaf_1_has_no_features() {
+        let cpu = X86Cpu::from_leaves(
+            0,
+            AVX_CPU,
+            SSE_EDX,
+            AVX512_EBX,
+            VPCLMULQDQ,
+            Some(XCR0_AVX512),
+        );
+        assert_eq!(cpu, NO_FEATURES);
+    }
+
+    #[test]
+    fn nothing_masked_is_every_feature() {
+        assert_eq!(masked(0, 0, 0), ALL_FEATURES);
+    }
+
+    /// Without AVX or an SSE extension below it, no feature on the YMM or ZMM registers. The SSE
+    /// tier stays, except without SSE4.1, which it needs.
+    #[test]
+    fn avx_and_the_features_above_it_need_the_ones_below() {
+        for missing in [SSE3, SSSE3, SSE41, SSE42, AVX] {
+            let cpu = masked(missing, 0, 0);
+            let want = X86Cpu {
+                sse41: missing != SSE41,
+                sse42: missing != SSE42,
+                pclmulqdq: true,
+                ..NO_FEATURES
+            };
+            assert_eq!(cpu, want, "without {missing:#x}");
+            if missing == SSE41 {
+                assert_tiers(
+                    cpu,
+                    PerformanceTier::SoftwareTable,
+                    PerformanceTier::SoftwareTable,
+                );
+            } else {
+                assert_tiers(
+                    cpu,
+                    PerformanceTier::X86_64SsePclmulqdq,
+                    PerformanceTier::X86SsePclmulqdq,
+                );
+            }
+        }
+    }
+
+    /// Without SSE or SSE2, neither PCLMULQDQ nor AVX, and so no tier.
+    #[test]
+    fn pclmulqdq_and_avx_need_sse2() {
+        for missing in [SSE, SSE2] {
+            let cpu = masked(0, missing, 0);
+            let want = X86Cpu {
+                sse41: true,
+                sse42: true,
+                ..NO_FEATURES
+            };
+            assert_eq!(cpu, want, "without {missing:#x}");
+            assert_tiers(
+                cpu,
+                PerformanceTier::SoftwareTable,
+                PerformanceTier::SoftwareTable,
+            );
+        }
+    }
+
+    #[test]
+    fn vpclmulqdq_needs_pclmulqdq() {
+        let cpu = masked(PCLMULQDQ, 0, 0);
+        let want = X86Cpu {
+            pclmulqdq: false,
+            vpclmulqdq: false,
+            ..ALL_FEATURES
+        };
+        assert_eq!(cpu, want);
+        assert_tiers(
+            cpu,
+            PerformanceTier::SoftwareTable,
+            PerformanceTier::SoftwareTable,
+        );
+    }
+
+    /// Without FMA, F16C or AVX512F, no AVX-512 feature: the 256-bit tier.
+    #[test]
+    fn avx512_needs_fma_f16c_and_avx512f() {
+        for (leaf1_ecx, leaf7_ebx) in [(FMA, 0), (F16C, 0), (0, AVX512F)] {
+            let cpu = masked(leaf1_ecx, 0, leaf7_ebx);
+            let want = X86Cpu {
+                avx512f: false,
+                avx512bw: false,
+                avx512vl: false,
+                ..ALL_FEATURES
+            };
+            assert_eq!(cpu, want, "without {leaf1_ecx:#x}, {leaf7_ebx:#x}");
+            assert_tiers(
+                cpu,
+                PerformanceTier::X86_64Avx2Vpclmulqdq,
+                PerformanceTier::X86_64Avx2Vpclmulqdq,
+            );
+        }
+    }
+
+    /// Without AVX2, no AVX-512 feature, and the 256-bit tier needs AVX2 itself: the SSE tier.
+    #[test]
+    fn avx512_needs_avx2() {
+        let cpu = masked(0, 0, AVX2);
+        let want = X86Cpu {
+            avx2: false,
+            avx512f: false,
+            avx512bw: false,
+            avx512vl: false,
+            ..ALL_FEATURES
+        };
+        assert_eq!(cpu, want);
+        assert_tiers(
+            cpu,
+            PerformanceTier::X86_64SsePclmulqdq,
+            PerformanceTier::X86SsePclmulqdq,
+        );
     }
 
     /// PCLMULQDQ without SSE4.1 is no tier, as with `std`.
     #[test]
     fn pclmulqdq_needs_sse41() {
-        let cpu = X86Cpu::from_leaves(0xb, PCLMULQDQ | SSE42, 0, 0, None);
+        let cpu = X86Cpu::from_leaves(0xb, PCLMULQDQ | SSE42, SSE_EDX, 0, 0, None);
         assert!(!cpu.capabilities().has_pclmulqdq);
         assert_tiers(
             cpu,
