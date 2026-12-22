@@ -6,7 +6,7 @@
 //! ===========
 //!
 //! Hardware-accelerated CRC calculation for
-//! [all known CRC-16, CRC-32 and CRC-64 variants](https://reveng.sourceforge.io/crc-catalogue/all.htm)
+//! [all known CRC-5, CRC-8, CRC-16, CRC-31, CRC-32 and CRC-64 variants](https://reveng.sourceforge.io/crc-catalogue/all.htm)
 //! using SIMD intrinsics which can exceed 100GiB/s for CRC-32 and 50GiB/s for CRC-64 on modern
 //! systems.
 //!
@@ -202,6 +202,16 @@ use crate::crc16::consts::{
     CRC16_USB, CRC16_XMODEM,
 };
 
+use crate::crc31::consts::CRC31_PHILIPS;
+
+use crate::crc5::consts::{CRC5_EPC_C1G2, CRC5_G_704, CRC5_USB};
+
+use crate::crc8::consts::{
+    CRC8_AUTOSAR, CRC8_BLUETOOTH, CRC8_CDMA2000, CRC8_DARC, CRC8_DVB_S2, CRC8_GSM_A, CRC8_GSM_B,
+    CRC8_HITAG, CRC8_I_432_1, CRC8_I_CODE, CRC8_LTE, CRC8_MAXIM_DOW, CRC8_MIFARE_MAD, CRC8_NRSC_5,
+    CRC8_OPENSAFETY, CRC8_ROHC, CRC8_SAE_J1850, CRC8_SMBUS, CRC8_TECH_3250, CRC8_WCDMA,
+};
+
 use crate::crc32::consts::{
     CRC32_AIXM, CRC32_AUTOSAR, CRC32_BASE91_D, CRC32_BZIP2, CRC32_CD_ROM_EDC, CRC32_CKSUM,
     CRC32_ISCSI, CRC32_ISO_HDLC, CRC32_JAMCRC, CRC32_MEF, CRC32_MPEG_2, CRC32_XFER,
@@ -252,8 +262,11 @@ pub use error::CrcError;
 pub use feature_detection::TIER_ENV;
 mod consts;
 mod crc16;
+mod crc31;
 mod crc32;
+mod crc5;
 mod crc64;
+mod crc8;
 mod enums;
 mod error;
 mod feature_detection;
@@ -266,10 +279,10 @@ mod tables;
 mod test;
 mod traits;
 
-/// Supported CRC-16, CRC-32, and CRC-64 variants
+/// Supported CRC-5, CRC-8, CRC-16, CRC-31, CRC-32, and CRC-64 variants
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CrcAlgorithm {
-    /// Generic custom CRC variant that works with any supported width (16, 32, 64).
+    /// Generic custom CRC variant that works with any supported width (5, 8, 16, 31, 32, 64).
     /// The actual width is determined by the `width` field in `CrcParams`.
     CrcCustom,
     Crc16Arc,
@@ -303,6 +316,30 @@ pub enum CrcAlgorithm {
     Crc16Umts,
     Crc16Usb,
     Crc16Xmodem,
+    Crc5Usb,
+    Crc5EpcC1G2,
+    Crc5G704,
+    Crc8Smbus,
+    Crc8I4321,
+    Crc8Rohc,
+    Crc8GsmA,
+    Crc8MifareMad,
+    Crc8ICode,
+    Crc8Hitag,
+    Crc8SaeJ1850,
+    Crc8Tech3250,
+    Crc8Opensafety,
+    Crc8Autosar,
+    Crc8MaximDow,
+    Crc8Nrsc5,
+    Crc8Darc,
+    Crc8GsmB,
+    Crc8Lte,
+    Crc8Wcdma,
+    Crc8Cdma2000,
+    Crc8Bluetooth,
+    Crc8DvbS2,
+    Crc31Philips,
     Crc32Aixm,
     Crc32Autosar,
     Crc32Base91D,
@@ -311,7 +348,7 @@ pub enum CrcAlgorithm {
     Crc32Cksum,
     #[deprecated(
         since = "1.9.0",
-        note = "Use CrcCustom instead, which works with any supported width (16, 32, 64)"
+        note = "Use CrcCustom instead, which works with any supported width (5, 8, 16, 31, 32, 64)"
     )]
     Crc32Custom, // Custom CRC-32 implementation, not defined in consts
     Crc32Iscsi,
@@ -322,7 +359,7 @@ pub enum CrcAlgorithm {
     Crc32Xfer,
     #[deprecated(
         since = "1.9.0",
-        note = "Use CrcCustom instead, which works with any supported width (16, 32, 64)"
+        note = "Use CrcCustom instead, which works with any supported width (5, 8, 16, 31, 32, 64)"
     )]
     Crc64Custom, // Custom CRC-64 implementation, not defined in consts
     Crc64Ecma182,
@@ -442,25 +479,26 @@ impl PartialEq<CrcKeysStorage> for [u64; 23] {
 /// pass them on unmodified. The fields are public, but they are not checked again when a
 /// checksum is computed: the folding keys, the software table and the field values must agree,
 /// and only the constructors make them agree. A set whose fields were edited afterwards (for
-/// example `width` set to a value other than 16, 32 or 64, or `poly` changed without new keys)
+/// example `width` set to a value other than 5, 8, 16, 31, 32 or 64, or `poly` changed without new keys)
 /// can panic or give results that differ between CPUs. This is by design, so that checksumming
 /// pays for no validation.
 #[derive(Clone, Copy, Debug)]
 pub struct CrcParams {
     pub algorithm: CrcAlgorithm,
     pub name: &'static str,
-    /// The CRC width in bits: 16, 32 or 64. Set by the constructors; changing it afterwards, in
+    /// The CRC width in bits: 5, 8, 16, 31, 32 or 64. Set by the constructors; changing it afterwards, in
     /// particular to any other value, can panic or give CPU-dependent results.
     pub width: u8,
     pub poly: u64,
     pub init: u64,
     /// The init value in "algorithm form" for the SIMD implementation.
     ///
-    /// For most CRC variants, this equals `init`. However, for reflected CRC-16 variants
-    /// with non-symmetric init values (e.g., CRC-16/ISO-IEC-14443-3-A with init=0xC6C6),
-    /// this stores the bit-reversed init value. This avoids runtime bit-reversal on every
-    /// update() call, which would otherwise be needed because the SIMD algorithm operates
-    /// on data in a different bit order than the catalog specification.
+    /// For most CRC variants, this equals `init`. However, for reflected variants with
+    /// non-symmetric init values (e.g., CRC-16/ISO-IEC-14443-3-A with init=0xC6C6), this
+    /// stores the init value bit-reversed within the CRC's width. This avoids runtime
+    /// bit-reversal on every update() call, which would otherwise be needed because the
+    /// SIMD algorithm operates on data in a different bit order than the catalog
+    /// specification.
     ///
     /// Examples:
     /// - CRC-16/IBM-SDLC: init=0xFFFF, init_algorithm=0xFFFF (symmetric)
@@ -621,7 +659,7 @@ macro_rules! impl_dyn_digest {
 
             #[inline(always)]
             fn output_size(&self) -> usize {
-                self.params.width as usize / 8
+                (self.params.width as usize).div_ceil(8)
             }
 
             fn box_clone(&self) -> Box<dyn $dyn_digest> {
@@ -1083,6 +1121,128 @@ fn checksum_by_table(algorithm: CrcAlgorithm, buf: &[u8]) -> u64 {
         }
         CrcAlgorithm::Crc16Xmodem => {
             calculate!(Crc16Xmodem, CRC16_XMODEM.init, buf, &CRC16_XMODEM) ^ CRC16_XMODEM.xorout
+        }
+        CrcAlgorithm::Crc5Usb => {
+            calculate!(Crc5Usb, CRC5_USB.init_algorithm, buf, &CRC5_USB) ^ CRC5_USB.xorout
+        }
+        CrcAlgorithm::Crc5EpcC1G2 => {
+            calculate!(
+                Crc5EpcC1G2,
+                CRC5_EPC_C1G2.init_algorithm,
+                buf,
+                &CRC5_EPC_C1G2
+            ) ^ CRC5_EPC_C1G2.xorout
+        }
+        CrcAlgorithm::Crc5G704 => {
+            calculate!(Crc5G704, CRC5_G_704.init_algorithm, buf, &CRC5_G_704) ^ CRC5_G_704.xorout
+        }
+        CrcAlgorithm::Crc8Smbus => {
+            calculate!(Crc8Smbus, CRC8_SMBUS.init_algorithm, buf, &CRC8_SMBUS) ^ CRC8_SMBUS.xorout
+        }
+        CrcAlgorithm::Crc8I4321 => {
+            calculate!(Crc8I4321, CRC8_I_432_1.init_algorithm, buf, &CRC8_I_432_1)
+                ^ CRC8_I_432_1.xorout
+        }
+        CrcAlgorithm::Crc8Rohc => {
+            calculate!(Crc8Rohc, CRC8_ROHC.init_algorithm, buf, &CRC8_ROHC) ^ CRC8_ROHC.xorout
+        }
+        CrcAlgorithm::Crc8GsmA => {
+            calculate!(Crc8GsmA, CRC8_GSM_A.init_algorithm, buf, &CRC8_GSM_A) ^ CRC8_GSM_A.xorout
+        }
+        CrcAlgorithm::Crc8MifareMad => {
+            calculate!(
+                Crc8MifareMad,
+                CRC8_MIFARE_MAD.init_algorithm,
+                buf,
+                &CRC8_MIFARE_MAD
+            ) ^ CRC8_MIFARE_MAD.xorout
+        }
+        CrcAlgorithm::Crc8ICode => {
+            calculate!(Crc8ICode, CRC8_I_CODE.init_algorithm, buf, &CRC8_I_CODE)
+                ^ CRC8_I_CODE.xorout
+        }
+        CrcAlgorithm::Crc8Hitag => {
+            calculate!(Crc8Hitag, CRC8_HITAG.init_algorithm, buf, &CRC8_HITAG) ^ CRC8_HITAG.xorout
+        }
+        CrcAlgorithm::Crc8SaeJ1850 => {
+            calculate!(
+                Crc8SaeJ1850,
+                CRC8_SAE_J1850.init_algorithm,
+                buf,
+                &CRC8_SAE_J1850
+            ) ^ CRC8_SAE_J1850.xorout
+        }
+        CrcAlgorithm::Crc8Tech3250 => {
+            calculate!(
+                Crc8Tech3250,
+                CRC8_TECH_3250.init_algorithm,
+                buf,
+                &CRC8_TECH_3250
+            ) ^ CRC8_TECH_3250.xorout
+        }
+        CrcAlgorithm::Crc8Opensafety => {
+            calculate!(
+                Crc8Opensafety,
+                CRC8_OPENSAFETY.init_algorithm,
+                buf,
+                &CRC8_OPENSAFETY
+            ) ^ CRC8_OPENSAFETY.xorout
+        }
+        CrcAlgorithm::Crc8Autosar => {
+            calculate!(Crc8Autosar, CRC8_AUTOSAR.init_algorithm, buf, &CRC8_AUTOSAR)
+                ^ CRC8_AUTOSAR.xorout
+        }
+        CrcAlgorithm::Crc8MaximDow => {
+            calculate!(
+                Crc8MaximDow,
+                CRC8_MAXIM_DOW.init_algorithm,
+                buf,
+                &CRC8_MAXIM_DOW
+            ) ^ CRC8_MAXIM_DOW.xorout
+        }
+        CrcAlgorithm::Crc8Nrsc5 => {
+            calculate!(Crc8Nrsc5, CRC8_NRSC_5.init_algorithm, buf, &CRC8_NRSC_5)
+                ^ CRC8_NRSC_5.xorout
+        }
+        CrcAlgorithm::Crc8Darc => {
+            calculate!(Crc8Darc, CRC8_DARC.init_algorithm, buf, &CRC8_DARC) ^ CRC8_DARC.xorout
+        }
+        CrcAlgorithm::Crc8GsmB => {
+            calculate!(Crc8GsmB, CRC8_GSM_B.init_algorithm, buf, &CRC8_GSM_B) ^ CRC8_GSM_B.xorout
+        }
+        CrcAlgorithm::Crc8Lte => {
+            calculate!(Crc8Lte, CRC8_LTE.init_algorithm, buf, &CRC8_LTE) ^ CRC8_LTE.xorout
+        }
+        CrcAlgorithm::Crc8Wcdma => {
+            calculate!(Crc8Wcdma, CRC8_WCDMA.init_algorithm, buf, &CRC8_WCDMA) ^ CRC8_WCDMA.xorout
+        }
+        CrcAlgorithm::Crc8Cdma2000 => {
+            calculate!(
+                Crc8Cdma2000,
+                CRC8_CDMA2000.init_algorithm,
+                buf,
+                &CRC8_CDMA2000
+            ) ^ CRC8_CDMA2000.xorout
+        }
+        CrcAlgorithm::Crc8Bluetooth => {
+            calculate!(
+                Crc8Bluetooth,
+                CRC8_BLUETOOTH.init_algorithm,
+                buf,
+                &CRC8_BLUETOOTH
+            ) ^ CRC8_BLUETOOTH.xorout
+        }
+        CrcAlgorithm::Crc8DvbS2 => {
+            calculate!(Crc8DvbS2, CRC8_DVB_S2.init_algorithm, buf, &CRC8_DVB_S2)
+                ^ CRC8_DVB_S2.xorout
+        }
+        CrcAlgorithm::Crc31Philips => {
+            calculate!(
+                Crc31Philips,
+                CRC31_PHILIPS.init_algorithm,
+                buf,
+                &CRC31_PHILIPS
+            ) ^ CRC31_PHILIPS.xorout
         }
         CrcAlgorithm::Crc32Aixm => {
             calculate!(Crc32Aixm, CRC32_AIXM.init, buf, &CRC32_AIXM) ^ CRC32_AIXM.xorout
@@ -1664,6 +1824,30 @@ fn get_calculator_params(algorithm: CrcAlgorithm) -> (CalculatorFn, CrcParams) {
         CrcAlgorithm::Crc16Umts => (calculator!(Crc16Umts), CRC16_UMTS),
         CrcAlgorithm::Crc16Usb => (calculator!(Crc16Usb), CRC16_USB),
         CrcAlgorithm::Crc16Xmodem => (calculator!(Crc16Xmodem), CRC16_XMODEM),
+        CrcAlgorithm::Crc5Usb => (calculator!(Crc5Usb), CRC5_USB),
+        CrcAlgorithm::Crc5EpcC1G2 => (calculator!(Crc5EpcC1G2), CRC5_EPC_C1G2),
+        CrcAlgorithm::Crc5G704 => (calculator!(Crc5G704), CRC5_G_704),
+        CrcAlgorithm::Crc8Smbus => (calculator!(Crc8Smbus), CRC8_SMBUS),
+        CrcAlgorithm::Crc8I4321 => (calculator!(Crc8I4321), CRC8_I_432_1),
+        CrcAlgorithm::Crc8Rohc => (calculator!(Crc8Rohc), CRC8_ROHC),
+        CrcAlgorithm::Crc8GsmA => (calculator!(Crc8GsmA), CRC8_GSM_A),
+        CrcAlgorithm::Crc8MifareMad => (calculator!(Crc8MifareMad), CRC8_MIFARE_MAD),
+        CrcAlgorithm::Crc8ICode => (calculator!(Crc8ICode), CRC8_I_CODE),
+        CrcAlgorithm::Crc8Hitag => (calculator!(Crc8Hitag), CRC8_HITAG),
+        CrcAlgorithm::Crc8SaeJ1850 => (calculator!(Crc8SaeJ1850), CRC8_SAE_J1850),
+        CrcAlgorithm::Crc8Tech3250 => (calculator!(Crc8Tech3250), CRC8_TECH_3250),
+        CrcAlgorithm::Crc8Opensafety => (calculator!(Crc8Opensafety), CRC8_OPENSAFETY),
+        CrcAlgorithm::Crc8Autosar => (calculator!(Crc8Autosar), CRC8_AUTOSAR),
+        CrcAlgorithm::Crc8MaximDow => (calculator!(Crc8MaximDow), CRC8_MAXIM_DOW),
+        CrcAlgorithm::Crc8Nrsc5 => (calculator!(Crc8Nrsc5), CRC8_NRSC_5),
+        CrcAlgorithm::Crc8Darc => (calculator!(Crc8Darc), CRC8_DARC),
+        CrcAlgorithm::Crc8GsmB => (calculator!(Crc8GsmB), CRC8_GSM_B),
+        CrcAlgorithm::Crc8Lte => (calculator!(Crc8Lte), CRC8_LTE),
+        CrcAlgorithm::Crc8Wcdma => (calculator!(Crc8Wcdma), CRC8_WCDMA),
+        CrcAlgorithm::Crc8Cdma2000 => (calculator!(Crc8Cdma2000), CRC8_CDMA2000),
+        CrcAlgorithm::Crc8Bluetooth => (calculator!(Crc8Bluetooth), CRC8_BLUETOOTH),
+        CrcAlgorithm::Crc8DvbS2 => (calculator!(Crc8DvbS2), CRC8_DVB_S2),
+        CrcAlgorithm::Crc31Philips => (calculator!(Crc31Philips), CRC31_PHILIPS),
         CrcAlgorithm::Crc32Aixm => (calculator!(Crc32Aixm), CRC32_AIXM),
         CrcAlgorithm::Crc32Autosar => (calculator!(Crc32Autosar), CRC32_AUTOSAR),
         CrcAlgorithm::Crc32Base91D => (calculator!(Crc32Base91D), CRC32_BASE91_D),
@@ -2298,13 +2482,19 @@ mod lib {
             digest.update(TEST_CHECK_STRING);
 
             match digest.params.width {
+                5 | 8 => {
+                    let mut output = [0u8; 1];
+                    digest.finalize_into(&mut output).unwrap();
+                    let result = output[0] as u64;
+                    assert_eq!(result, config.get_check());
+                }
                 16 => {
                     let mut output = [0u8; 2];
                     digest.finalize_into(&mut output).unwrap();
                     let result = u16::from_be_bytes(output) as u64;
                     assert_eq!(result, config.get_check());
                 }
-                32 => {
+                31 | 32 => {
                     let mut output = [0u8; 4];
                     digest.finalize_into(&mut output).unwrap();
                     let result = u32::from_be_bytes(output) as u64;
@@ -2328,14 +2518,16 @@ mod lib {
             digest.update(TEST_CHECK_STRING);
 
             let mut output: Vec<u8> = match digest.params.width {
+                5 | 8 => vec![0u8; 1],
                 16 => vec![0u8; 2],
-                32 => vec![0u8; 4],
+                31 | 32 => vec![0u8; 4],
                 64 => vec![0u8; 8],
                 _ => panic!("Unsupported CRC width"),
             };
 
             digest.finalize_into_reset(&mut output).unwrap();
             let result = match output.len() {
+                1 => output[0] as u64,
                 2 => u16::from_be_bytes(output.try_into().unwrap()) as u64,
                 4 => u32::from_be_bytes(output.try_into().unwrap()) as u64,
                 8 => u64::from_be_bytes(output.try_into().unwrap()),

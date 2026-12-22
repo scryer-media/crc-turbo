@@ -1416,7 +1416,7 @@ macro_rules! by_params {
             (32, false) => $f32(state, bytes, params),
             (16, true) => $r16(state, bytes, params),
             (16, false) => $f16(state, bytes, params),
-            _ => panic!("Unsupported CRC width: {}", params.width),
+            _ => crate::arch::software::update(state, bytes, params),
         }
     }};
 }
@@ -1682,7 +1682,8 @@ mod tests {
                 (16, false) => fns[3],
                 (32, false) => fns[4],
                 (64, false) => fns[5],
-                _ => unreachable!(),
+                // The ladders cover the 16/32/64 widths; narrower ones take the generic path.
+                _ => continue,
             };
             let init = config.get_init_algorithm();
             let carried = crate::arch::software::update(init, &data[300..307], params);

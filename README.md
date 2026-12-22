@@ -13,7 +13,7 @@ is upstream's. The public Rust API is upstream's, so migrating is the
 dependency line plus `crc_fast::` → `crc_turbo::`:
 
 ```toml
-crc-turbo = "1.13"
+crc-turbo = "1.14"
 ```
 
 What differs is recorded in the `## Fork` section of the
@@ -31,7 +31,7 @@ The rest of this document is upstream's, adapted to the new name.
 ## crc-fast's introduction
 
 World's fastest generic CRC calculator for
-[all known CRC-16, CRC-32, and CRC-64 variants](https://reveng.sourceforge.io/crc-catalogue/all.htm), as well as bring-your-own
+[all known CRC-5, CRC-8, CRC-16, CRC-31, CRC-32, and CRC-64 variants](https://reveng.sourceforge.io/crc-catalogue/all.htm), as well as bring-your-own
 custom parameters, using SIMD intrinsics,
 which can exceed [100GiB/s](#performance) on modern systems.
 
@@ -102,24 +102,27 @@ The library supports various feature flags for different environments:
 ### Optional Features
 * `alloc` - Heap allocation support (enables `Digest` trait, checksum combining)
 * `cache` - Caches generated constants for custom CRC parameters (requires `alloc`)
-* `generated-tables` - Builds each built-in algorithm's 16-slice lookup table on first use instead of storing all fifty in the binary (requires `alloc`); see [Binary size](#binary-size)
+* `generated-tables` - Builds each built-in algorithm's 16-slice lookup table on first use instead of storing all seventy-four in the binary (requires `alloc`); see [Binary size](#binary-size)
 * `digest-0-11` - Implements digest 0.11's `DynDigest` for `Digest`, alongside digest 0.10's (requires `alloc`)
 * `cli` - Enables command-line tools (`checksum`, `arch-check`, `get-custom-params`)
 
 ### Binary size
 
-The table-driven software fallback holds a 16-slice lookup table for each of the fifty built-in
-algorithms, 664 KiB in all:
+The table-driven software fallback holds a 16-slice lookup table for each of the seventy-four built-in
+algorithms, 1,048 KiB in all:
 
 | width  | tables | each   | total     |
 |--------|-------:|-------:|----------:|
+| CRC-5  |      3 | 16 KiB |  48 KiB   |
+| CRC-8  |     20 | 16 KiB | 320 KiB   |
 | CRC-16 |     31 |  8 KiB | 248 KiB   |
+| CRC-31 |      1 | 16 KiB |  16 KiB   |
 | CRC-32 |     12 | 16 KiB | 192 KiB   |
 | CRC-64 |      7 | 32 KiB | 224 KiB   |
-|        |     50 |        | 664 KiB   |
+|        |     74 |        | 1,048 KiB |
 
 When the algorithm is a constant, link-time optimisation keeps only its table. When it is chosen at
-run time, as in `Digest::new(algorithm)` with a stored algorithm, the linker keeps all fifty. The
+run time, as in `Digest::new(algorithm)` with a stored algorithm, the linker keeps all seventy-four. The
 `generated-tables` feature stores none of them: each algorithm's table is generated on its first
 software-path use and kept on the heap. A release build on aarch64 that picks one of three
 algorithms at run time goes from 1,062,560 to 385,584 bytes; one that names a single algorithm
@@ -433,7 +436,7 @@ assert_eq!(checksum.unwrap(), 0xcbf43926);
 
 ### Errors
 
-`CrcParams::new`, and the functions that take a `CrcAlgorithm`, panic on misuse: a width other than 16, 32 or 64, or a
+`CrcParams::new`, and the functions that take a `CrcAlgorithm`, panic on misuse: a width other than 5, 8, 16, 31, 32 or 64, or a
 `Custom` algorithm passed where parameters are needed. Each has a fallible form that returns a `CrcError` instead, for
 callers that would rather handle it than abort, which matters in `no_std` builds: `CrcParams::try_new`, `try_checksum`,
 `Digest::try_new`, `Digest::try_new_with_init_state`, `CrcCombine::try_new` and `CrcCombine::try_new_with_params`.
@@ -443,8 +446,8 @@ Checksumming itself never fails.
 use crc_turbo::{try_checksum, CrcAlgorithm, CrcError, CrcParams};
 
 assert_eq!(
-    CrcParams::try_new("CRC-8/CUSTOM", 8, 0x07, 0, false, 0, 0xf4).unwrap_err(),
-    CrcError::UnsupportedWidth(8)
+    CrcParams::try_new("CRC-7/CUSTOM", 7, 0x07, 0, false, 0, 0).unwrap_err(),
+    CrcError::UnsupportedWidth(7)
 );
 assert_eq!(
     try_checksum(CrcAlgorithm::CrcCustom, b"123456789").unwrap_err(),
@@ -519,7 +522,7 @@ but all known public & private implementations agree on the correct value, which
 
 # Acceleration targets
 
-This library has baseline support for accelerating all known `CRC-16`, `CRC-32`, and `CRC-64` variants on `aarch64`,
+This library has baseline support for accelerating all known `CRC-5`, `CRC-8`, `CRC-16`, `CRC-31`, `CRC-32`, and `CRC-64` variants on `aarch64`,
 `x86_64`, and
 `x86` internally in pure `Rust`.
 
@@ -655,6 +658,9 @@ widths, including all known variants plus support for custom [Rocksoft](http://w
 parameters.
 
 `CRC-16` has since been added, including all known variants plus support for custom parameters as well.
+
+This fork also adds all known `CRC-5`, `CRC-8`, and `CRC-31` variants, with custom parameters for
+widths 5, 8, 16, 31, 32, and 64.
 
 In theory, much of the "heavy lifting" has been done, so it should be possible to add other widths with minimal effort.
 
