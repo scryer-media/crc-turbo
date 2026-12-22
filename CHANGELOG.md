@@ -570,15 +570,16 @@ unchanged, except that the AVX-512 tiers now require AVX512F to be reported.
 ### Changed without `std`
 
 - On x86 and x86_64 targets with SSE2, the CPU's features are read at run
-  time from CPUID and `XCR0`, by the rules `is_x86_feature_detected!`
-  follows, so an AVX tier is selected only where the operating system saves
-  its registers. The tier came from the features the build enabled, which on
-  a default x86_64 build meant the tables. 32-bit x86 with SSE2 (`i686`)
-  selects `x86-avx2-vpclmulqdq` where the CPU has AVX2 and VPCLMULQDQ, with
-  or without AVX-512, and `x86-sse-pclmulqdq` where it has SSE4.1 and
-  PCLMULQDQ alone. 32-bit x86 without SSE2 (`i586`)
-  still uses only the features the build enables, and those named with
-  `assume_cpu_features`.
+  time from CPUID and `XCR0`, so an AVX tier is selected only where the
+  operating system saves its registers. PCLMULQDQ and the AVX and AVX-512
+  features are reported only with the features they build on, so one left
+  visible by a hypervisor that masks another it needs is not used. The
+  tier came from the features the build enabled, which on a default x86_64
+  build meant the tables. 32-bit x86 with SSE2 (`i686`) selects
+  `x86-avx2-vpclmulqdq` where the CPU has AVX2 and VPCLMULQDQ, with or
+  without AVX-512, and `x86-sse-pclmulqdq` where it has SSE4.1 and
+  PCLMULQDQ alone. 32-bit x86 without SSE2 (`i586`) still uses only the
+  features the build enables, and those named with `assume_cpu_features`.
 - CRC-32/ISCSI on x86, x86_64 and aarch64, and CRC-32/ISO-HDLC on aarch64,
   run their fusion kernels where the CPU has the CRC32 instructions. They ran
   the tier's generic fold.
