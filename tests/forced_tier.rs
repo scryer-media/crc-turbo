@@ -180,10 +180,10 @@ fn every_forced_tier_computes_the_check_values() {
     for tier in TIERS {
         for (algorithm, check) in [
             ("CRC-5/USB", "0x19"),
-            ("CRC-5/EPC-C1G2", "0x0"),
+            ("CRC-5/EPC-C1G2", "0x00"),
             ("CRC-8/SMBUS", "0xf4"),
             ("CRC-8/ROHC", "0xd0"),
-            ("CRC-31/PHILIPS", "0xce9e46c"),
+            ("CRC-31/PHILIPS", "0x0ce9e46c"),
             ("CRC-16/ARC", "0xbb3d"),
             ("CRC-16/IBM-3740", "0x29b1"),
             ("CRC-32/ISO-HDLC", "0xcbf43926"),

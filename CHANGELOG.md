@@ -547,6 +547,9 @@ own changelog up to the fork point continues below, unchanged.
   `simd128`, and on the tables elsewhere; `CrcAlgorithm`, the C enum and the
   C header gain their variants, and `checksum_combine`, `CrcCombine` and
   `Digest` handle the narrow widths. By MuntasirSZN. See 1.14.0.
+- `CrcAlgorithm` is `#[non_exhaustive]`, which it is not in crc-fast: a
+  `match` on it needs a wildcard arm. The variants crc-fast has keep their
+  numbers. See 1.14.0.
 
 ## 1.14.0 - 2026-12-21
 
@@ -567,7 +570,9 @@ unchanged, except that the AVX-512 tiers now require AVX512F to be reported.
   tables grow from fifty algorithms (664 KiB) to seventy-four (1,048 KiB).
   Contributed by MuntasirSZN, from their own fork of crc-fast.
 - `params_for_algorithm` and `width_for_algorithm` return an algorithm's
-  catalogue parameters and width in bits.
+  catalogue parameters and width in bits; `try_params_for_algorithm` and
+  `try_width_for_algorithm` return `MissingParams` for the `Custom`
+  algorithms, where those panic.
 - `checksum --format base64` prints the checksum's big-endian bytes in
   standard RFC 4648 Base64. Hex output is now masked to the algorithm's
   width and zero-padded to whole hex digits (`0x0376e6e7` for CRC-32/MPEG-2,
@@ -617,10 +622,10 @@ unchanged, except that the AVX-512 tiers now require AVX512F to be reported.
 
 ### Changed with and without `std`
 
-- `CrcAlgorithm` has 24 more variants, declared before the CRC-32 ones. A
-  `match` on it without a wildcard arm needs arms for them, and the value of
-  each variant after them, cast to an integer, is 24 higher than in 1.13.0.
-  The C enum's values are unchanged: its new ones follow the existing ones.
+- `CrcAlgorithm` is `#[non_exhaustive]` and has 24 more variants, declared
+  after the existing ones, which keep their numbers. A `match` on it outside
+  this crate needs a wildcard arm, and later additions will not break one
+  that has it.
 - Custom parameters of width 5, 8 or 31 are accepted, where
   `CrcParams::try_new` returned `UnsupportedWidth` and `CrcParams::new`
   panicked.

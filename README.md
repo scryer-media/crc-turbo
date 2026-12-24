@@ -10,7 +10,8 @@
 **[crc-fast](https://github.com/awesomized/crc-fast-rust)** by Don MacAskill
 (MIT OR Apache-2.0), taken at its 1.10.0 release. Nearly all of the code here
 is upstream's. The public Rust API is upstream's, so migrating is the
-dependency line plus `crc_fast::` → `crc_turbo::`:
+dependency line plus `crc_fast::` → `crc_turbo::`, and a wildcard arm in any
+`match` on `CrcAlgorithm`, which is `#[non_exhaustive]` here:
 
 ```toml
 crc-turbo = "1.14"

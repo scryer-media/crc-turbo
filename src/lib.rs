@@ -311,7 +311,10 @@ mod test;
 mod traits;
 
 /// Supported CRC-5, CRC-8, CRC-16, CRC-31, CRC-32, and CRC-64 variants
+///
+/// More may be added in a minor release, so a `match` on it needs a wildcard arm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum CrcAlgorithm {
     /// Generic custom CRC variant that works with any supported width (5, 8, 16, 31, 32, 64).
     /// The actual width is determined by the `width` field in `CrcParams`.
@@ -347,30 +350,6 @@ pub enum CrcAlgorithm {
     Crc16Umts,
     Crc16Usb,
     Crc16Xmodem,
-    Crc5Usb,
-    Crc5EpcC1G2,
-    Crc5G704,
-    Crc8Smbus,
-    Crc8I4321,
-    Crc8Rohc,
-    Crc8GsmA,
-    Crc8MifareMad,
-    Crc8ICode,
-    Crc8Hitag,
-    Crc8SaeJ1850,
-    Crc8Tech3250,
-    Crc8Opensafety,
-    Crc8Autosar,
-    Crc8MaximDow,
-    Crc8Nrsc5,
-    Crc8Darc,
-    Crc8GsmB,
-    Crc8Lte,
-    Crc8Wcdma,
-    Crc8Cdma2000,
-    Crc8Bluetooth,
-    Crc8DvbS2,
-    Crc31Philips,
     Crc32Aixm,
     Crc32Autosar,
     Crc32Base91D,
@@ -400,6 +379,31 @@ pub enum CrcAlgorithm {
     Crc64Redis,
     Crc64We,
     Crc64Xz,
+    // The widths added in 1.14.0 follow, so that every earlier variant keeps its number.
+    Crc5Usb,
+    Crc5EpcC1G2,
+    Crc5G704,
+    Crc8Smbus,
+    Crc8I4321,
+    Crc8Rohc,
+    Crc8GsmA,
+    Crc8MifareMad,
+    Crc8ICode,
+    Crc8Hitag,
+    Crc8SaeJ1850,
+    Crc8Tech3250,
+    Crc8Opensafety,
+    Crc8Autosar,
+    Crc8MaximDow,
+    Crc8Nrsc5,
+    Crc8Darc,
+    Crc8GsmB,
+    Crc8Lte,
+    Crc8Wcdma,
+    Crc8Cdma2000,
+    Crc8Bluetooth,
+    Crc8DvbS2,
+    Crc31Philips,
 }
 
 /// Internal storage for CRC folding keys that can accommodate different array sizes.
@@ -1928,6 +1932,32 @@ pub fn params_for_algorithm(algorithm: CrcAlgorithm) -> CrcParams {
 #[inline]
 pub fn width_for_algorithm(algorithm: CrcAlgorithm) -> u8 {
     params_for_algorithm(algorithm).width
+}
+
+/// [`params_for_algorithm`] that returns [`CrcError::MissingParams`] for the `Custom` algorithms
+/// instead of panicking.
+///
+/// # Examples
+///
+/// ```rust
+/// use crc_turbo::{try_params_for_algorithm, CrcAlgorithm, CrcError};
+///
+/// assert_eq!(try_params_for_algorithm(CrcAlgorithm::Crc8Smbus).unwrap().width, 8);
+/// assert_eq!(
+///     try_params_for_algorithm(CrcAlgorithm::CrcCustom).unwrap_err(),
+///     CrcError::MissingParams(CrcAlgorithm::CrcCustom)
+/// );
+/// ```
+#[inline]
+pub fn try_params_for_algorithm(algorithm: CrcAlgorithm) -> Result<CrcParams, CrcError> {
+    try_get_calculator_params(algorithm).map(|(_, params)| params)
+}
+
+/// [`width_for_algorithm`] that returns [`CrcError::MissingParams`] for the `Custom` algorithms
+/// instead of panicking.
+#[inline]
+pub fn try_width_for_algorithm(algorithm: CrcAlgorithm) -> Result<u8, CrcError> {
+    try_params_for_algorithm(algorithm).map(|params| params.width)
 }
 
 /// Calculates the CRC-32/ISCSI (commonly called "crc32c" in many, but not all, implementations)
