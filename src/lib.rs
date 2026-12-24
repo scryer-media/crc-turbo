@@ -230,10 +230,13 @@ use crate::crc16::consts::{
     CRC16_USB, CRC16_XMODEM,
 };
 
+#[cfg(feature = "narrow-widths")]
 use crate::crc31::consts::CRC31_PHILIPS;
 
+#[cfg(feature = "narrow-widths")]
 use crate::crc5::consts::{CRC5_EPC_C1G2, CRC5_G_704, CRC5_USB};
 
+#[cfg(feature = "narrow-widths")]
 use crate::crc8::consts::{
     CRC8_AUTOSAR, CRC8_BLUETOOTH, CRC8_CDMA2000, CRC8_DARC, CRC8_DVB_S2, CRC8_GSM_A, CRC8_GSM_B,
     CRC8_HITAG, CRC8_I_432_1, CRC8_I_CODE, CRC8_LTE, CRC8_MAXIM_DOW, CRC8_MIFARE_MAD, CRC8_NRSC_5,
@@ -293,10 +296,13 @@ pub use error::CrcError;
 pub use feature_detection::{assume_cpu_features, CpuFeatures, TIER_ENV};
 mod consts;
 mod crc16;
+#[cfg(feature = "narrow-widths")]
 mod crc31;
 mod crc32;
+#[cfg(feature = "narrow-widths")]
 mod crc5;
 mod crc64;
+#[cfg(feature = "narrow-widths")]
 mod crc8;
 mod enums;
 mod error;
@@ -312,7 +318,8 @@ mod traits;
 
 /// Supported CRC-5, CRC-8, CRC-16, CRC-31, CRC-32, and CRC-64 variants
 ///
-/// More may be added in a minor release, so a `match` on it needs a wildcard arm.
+/// More may be added in a minor release, so a `match` on it needs a wildcard arm. The CRC-5, CRC-8
+/// and CRC-31 variants exist with the `narrow-widths` feature, which is a default feature.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum CrcAlgorithm {
@@ -380,29 +387,53 @@ pub enum CrcAlgorithm {
     Crc64We,
     Crc64Xz,
     // The widths added in 1.14.0 follow, so that every earlier variant keeps its number.
+    #[cfg(feature = "narrow-widths")]
     Crc5Usb,
+    #[cfg(feature = "narrow-widths")]
     Crc5EpcC1G2,
+    #[cfg(feature = "narrow-widths")]
     Crc5G704,
+    #[cfg(feature = "narrow-widths")]
     Crc8Smbus,
+    #[cfg(feature = "narrow-widths")]
     Crc8I4321,
+    #[cfg(feature = "narrow-widths")]
     Crc8Rohc,
+    #[cfg(feature = "narrow-widths")]
     Crc8GsmA,
+    #[cfg(feature = "narrow-widths")]
     Crc8MifareMad,
+    #[cfg(feature = "narrow-widths")]
     Crc8ICode,
+    #[cfg(feature = "narrow-widths")]
     Crc8Hitag,
+    #[cfg(feature = "narrow-widths")]
     Crc8SaeJ1850,
+    #[cfg(feature = "narrow-widths")]
     Crc8Tech3250,
+    #[cfg(feature = "narrow-widths")]
     Crc8Opensafety,
+    #[cfg(feature = "narrow-widths")]
     Crc8Autosar,
+    #[cfg(feature = "narrow-widths")]
     Crc8MaximDow,
+    #[cfg(feature = "narrow-widths")]
     Crc8Nrsc5,
+    #[cfg(feature = "narrow-widths")]
     Crc8Darc,
+    #[cfg(feature = "narrow-widths")]
     Crc8GsmB,
+    #[cfg(feature = "narrow-widths")]
     Crc8Lte,
+    #[cfg(feature = "narrow-widths")]
     Crc8Wcdma,
+    #[cfg(feature = "narrow-widths")]
     Crc8Cdma2000,
+    #[cfg(feature = "narrow-widths")]
     Crc8Bluetooth,
+    #[cfg(feature = "narrow-widths")]
     Crc8DvbS2,
+    #[cfg(feature = "narrow-widths")]
     Crc31Philips,
 }
 
@@ -1157,9 +1188,11 @@ fn checksum_by_table(algorithm: CrcAlgorithm, buf: &[u8]) -> u64 {
         CrcAlgorithm::Crc16Xmodem => {
             calculate!(Crc16Xmodem, CRC16_XMODEM.init, buf, &CRC16_XMODEM) ^ CRC16_XMODEM.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc5Usb => {
             calculate!(Crc5Usb, CRC5_USB.init_algorithm, buf, &CRC5_USB) ^ CRC5_USB.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc5EpcC1G2 => {
             calculate!(
                 Crc5EpcC1G2,
@@ -1168,22 +1201,28 @@ fn checksum_by_table(algorithm: CrcAlgorithm, buf: &[u8]) -> u64 {
                 &CRC5_EPC_C1G2
             ) ^ CRC5_EPC_C1G2.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc5G704 => {
             calculate!(Crc5G704, CRC5_G_704.init_algorithm, buf, &CRC5_G_704) ^ CRC5_G_704.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Smbus => {
             calculate!(Crc8Smbus, CRC8_SMBUS.init_algorithm, buf, &CRC8_SMBUS) ^ CRC8_SMBUS.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8I4321 => {
             calculate!(Crc8I4321, CRC8_I_432_1.init_algorithm, buf, &CRC8_I_432_1)
                 ^ CRC8_I_432_1.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Rohc => {
             calculate!(Crc8Rohc, CRC8_ROHC.init_algorithm, buf, &CRC8_ROHC) ^ CRC8_ROHC.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8GsmA => {
             calculate!(Crc8GsmA, CRC8_GSM_A.init_algorithm, buf, &CRC8_GSM_A) ^ CRC8_GSM_A.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8MifareMad => {
             calculate!(
                 Crc8MifareMad,
@@ -1192,13 +1231,16 @@ fn checksum_by_table(algorithm: CrcAlgorithm, buf: &[u8]) -> u64 {
                 &CRC8_MIFARE_MAD
             ) ^ CRC8_MIFARE_MAD.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8ICode => {
             calculate!(Crc8ICode, CRC8_I_CODE.init_algorithm, buf, &CRC8_I_CODE)
                 ^ CRC8_I_CODE.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Hitag => {
             calculate!(Crc8Hitag, CRC8_HITAG.init_algorithm, buf, &CRC8_HITAG) ^ CRC8_HITAG.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8SaeJ1850 => {
             calculate!(
                 Crc8SaeJ1850,
@@ -1207,6 +1249,7 @@ fn checksum_by_table(algorithm: CrcAlgorithm, buf: &[u8]) -> u64 {
                 &CRC8_SAE_J1850
             ) ^ CRC8_SAE_J1850.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Tech3250 => {
             calculate!(
                 Crc8Tech3250,
@@ -1215,6 +1258,7 @@ fn checksum_by_table(algorithm: CrcAlgorithm, buf: &[u8]) -> u64 {
                 &CRC8_TECH_3250
             ) ^ CRC8_TECH_3250.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Opensafety => {
             calculate!(
                 Crc8Opensafety,
@@ -1223,10 +1267,12 @@ fn checksum_by_table(algorithm: CrcAlgorithm, buf: &[u8]) -> u64 {
                 &CRC8_OPENSAFETY
             ) ^ CRC8_OPENSAFETY.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Autosar => {
             calculate!(Crc8Autosar, CRC8_AUTOSAR.init_algorithm, buf, &CRC8_AUTOSAR)
                 ^ CRC8_AUTOSAR.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8MaximDow => {
             calculate!(
                 Crc8MaximDow,
@@ -1235,22 +1281,28 @@ fn checksum_by_table(algorithm: CrcAlgorithm, buf: &[u8]) -> u64 {
                 &CRC8_MAXIM_DOW
             ) ^ CRC8_MAXIM_DOW.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Nrsc5 => {
             calculate!(Crc8Nrsc5, CRC8_NRSC_5.init_algorithm, buf, &CRC8_NRSC_5)
                 ^ CRC8_NRSC_5.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Darc => {
             calculate!(Crc8Darc, CRC8_DARC.init_algorithm, buf, &CRC8_DARC) ^ CRC8_DARC.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8GsmB => {
             calculate!(Crc8GsmB, CRC8_GSM_B.init_algorithm, buf, &CRC8_GSM_B) ^ CRC8_GSM_B.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Lte => {
             calculate!(Crc8Lte, CRC8_LTE.init_algorithm, buf, &CRC8_LTE) ^ CRC8_LTE.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Wcdma => {
             calculate!(Crc8Wcdma, CRC8_WCDMA.init_algorithm, buf, &CRC8_WCDMA) ^ CRC8_WCDMA.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Cdma2000 => {
             calculate!(
                 Crc8Cdma2000,
@@ -1259,6 +1311,7 @@ fn checksum_by_table(algorithm: CrcAlgorithm, buf: &[u8]) -> u64 {
                 &CRC8_CDMA2000
             ) ^ CRC8_CDMA2000.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Bluetooth => {
             calculate!(
                 Crc8Bluetooth,
@@ -1267,10 +1320,12 @@ fn checksum_by_table(algorithm: CrcAlgorithm, buf: &[u8]) -> u64 {
                 &CRC8_BLUETOOTH
             ) ^ CRC8_BLUETOOTH.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8DvbS2 => {
             calculate!(Crc8DvbS2, CRC8_DVB_S2.init_algorithm, buf, &CRC8_DVB_S2)
                 ^ CRC8_DVB_S2.xorout
         }
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc31Philips => {
             calculate!(
                 Crc31Philips,
@@ -1862,29 +1917,53 @@ fn get_calculator_params(algorithm: CrcAlgorithm) -> (CalculatorFn, CrcParams) {
         CrcAlgorithm::Crc16Umts => (calculator!(Crc16Umts), CRC16_UMTS),
         CrcAlgorithm::Crc16Usb => (calculator!(Crc16Usb), CRC16_USB),
         CrcAlgorithm::Crc16Xmodem => (calculator!(Crc16Xmodem), CRC16_XMODEM),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc5Usb => (calculator!(Crc5Usb), CRC5_USB),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc5EpcC1G2 => (calculator!(Crc5EpcC1G2), CRC5_EPC_C1G2),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc5G704 => (calculator!(Crc5G704), CRC5_G_704),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Smbus => (calculator!(Crc8Smbus), CRC8_SMBUS),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8I4321 => (calculator!(Crc8I4321), CRC8_I_432_1),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Rohc => (calculator!(Crc8Rohc), CRC8_ROHC),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8GsmA => (calculator!(Crc8GsmA), CRC8_GSM_A),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8MifareMad => (calculator!(Crc8MifareMad), CRC8_MIFARE_MAD),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8ICode => (calculator!(Crc8ICode), CRC8_I_CODE),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Hitag => (calculator!(Crc8Hitag), CRC8_HITAG),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8SaeJ1850 => (calculator!(Crc8SaeJ1850), CRC8_SAE_J1850),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Tech3250 => (calculator!(Crc8Tech3250), CRC8_TECH_3250),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Opensafety => (calculator!(Crc8Opensafety), CRC8_OPENSAFETY),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Autosar => (calculator!(Crc8Autosar), CRC8_AUTOSAR),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8MaximDow => (calculator!(Crc8MaximDow), CRC8_MAXIM_DOW),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Nrsc5 => (calculator!(Crc8Nrsc5), CRC8_NRSC_5),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Darc => (calculator!(Crc8Darc), CRC8_DARC),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8GsmB => (calculator!(Crc8GsmB), CRC8_GSM_B),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Lte => (calculator!(Crc8Lte), CRC8_LTE),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Wcdma => (calculator!(Crc8Wcdma), CRC8_WCDMA),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Cdma2000 => (calculator!(Crc8Cdma2000), CRC8_CDMA2000),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Bluetooth => (calculator!(Crc8Bluetooth), CRC8_BLUETOOTH),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8DvbS2 => (calculator!(Crc8DvbS2), CRC8_DVB_S2),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc31Philips => (calculator!(Crc31Philips), CRC31_PHILIPS),
         CrcAlgorithm::Crc32Aixm => (calculator!(Crc32Aixm), CRC32_AIXM),
         CrcAlgorithm::Crc32Autosar => (calculator!(Crc32Autosar), CRC32_AUTOSAR),
@@ -1942,7 +2021,7 @@ pub fn width_for_algorithm(algorithm: CrcAlgorithm) -> u8 {
 /// ```rust
 /// use crc_turbo::{try_params_for_algorithm, CrcAlgorithm, CrcError};
 ///
-/// assert_eq!(try_params_for_algorithm(CrcAlgorithm::Crc8Smbus).unwrap().width, 8);
+/// assert_eq!(try_params_for_algorithm(CrcAlgorithm::Crc32Bzip2).unwrap().width, 32);
 /// assert_eq!(
 ///     try_params_for_algorithm(CrcAlgorithm::CrcCustom).unwrap_err(),
 ///     CrcError::MissingParams(CrcAlgorithm::CrcCustom)
@@ -2165,9 +2244,12 @@ mod lib {
 
     #[test]
     fn test_width_and_params_for_algorithm() {
+        #[cfg(feature = "narrow-widths")]
         assert_eq!(width_for_algorithm(CrcAlgorithm::Crc5Usb), 5);
+        #[cfg(feature = "narrow-widths")]
         assert_eq!(width_for_algorithm(CrcAlgorithm::Crc8Smbus), 8);
         assert_eq!(width_for_algorithm(CrcAlgorithm::Crc16Arc), 16);
+        #[cfg(feature = "narrow-widths")]
         assert_eq!(width_for_algorithm(CrcAlgorithm::Crc31Philips), 31);
         assert_eq!(width_for_algorithm(CrcAlgorithm::Crc32IsoHdlc), 32);
         assert_eq!(width_for_algorithm(CrcAlgorithm::Crc64Nvme), 64);

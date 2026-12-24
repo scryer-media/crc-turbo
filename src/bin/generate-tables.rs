@@ -27,6 +27,7 @@ fn main() {
 }
 
 fn generate_crc5_tables() {
+    println!("#[cfg(feature = \"narrow-widths\")]");
     println!("pub mod crc5 {{");
     println!("    //! CRC-5 lookup tables");
     println!();
@@ -47,6 +48,7 @@ fn generate_crc5_tables() {
 }
 
 fn generate_crc8_tables() {
+    println!("#[cfg(feature = \"narrow-widths\")]");
     println!("pub mod crc8 {{");
     println!("    //! CRC-8 lookup tables");
     println!();
@@ -83,6 +85,7 @@ fn generate_crc8_tables() {
 }
 
 fn generate_crc31_tables() {
+    println!("#[cfg(feature = \"narrow-widths\")]");
     println!("pub mod crc31 {{");
     println!("    //! CRC-31 lookup tables");
     println!();

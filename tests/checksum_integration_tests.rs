@@ -193,8 +193,11 @@ fn test_checksum_hex_is_padded_to_the_width() {
         ("CRC-32/ISO-HDLC", "0xcbf43926"),
         ("CRC-32/MPEG-2", "0x0376e6e7"),
         ("CRC-16/IBM-SDLC", "0x906e"),
+        #[cfg(feature = "narrow-widths")]
         ("CRC-8/SMBUS", "0xf4"),
+        #[cfg(feature = "narrow-widths")]
         ("CRC-5/USB", "0x19"),
+        #[cfg(feature = "narrow-widths")]
         ("CRC-31/PHILIPS", "0x0ce9e46c"),
         ("CRC-64/NVME", "0xae8b14860a799888"),
     ] {
@@ -231,10 +234,12 @@ fn test_checksum_decimal_and_base64() {
         ]),
         "y/Q5Jg=="
     );
+    #[cfg(feature = "narrow-widths")]
     assert_eq!(
         run_checksum_stdout(&["-a", "CRC-5/USB", "-s", "123456789", "--format", "base64"]),
         "GQ=="
     );
+    #[cfg(feature = "narrow-widths")]
     assert_eq!(
         run_checksum_stdout(&[
             "-a",

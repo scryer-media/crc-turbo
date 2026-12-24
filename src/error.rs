@@ -39,7 +39,11 @@ impl fmt::Display for CrcError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnsupportedWidth(width) => {
-                write!(f, "unsupported CRC width {width}: must be 5, 8, 16, 31, 32 or 64")
+                #[cfg(feature = "narrow-widths")]
+                let supported = "5, 8, 16, 31, 32 or 64";
+                #[cfg(not(feature = "narrow-widths"))]
+                let supported = "16, 32 or 64";
+                write!(f, "unsupported CRC width {width}: must be {supported}")
             }
             Self::MismatchedReflection => {
                 f.write_str("unsupported CRC configuration: refin and refout differ")
@@ -67,7 +71,11 @@ mod tests {
     fn every_variant_displays_its_cause() {
         assert_eq!(
             CrcError::UnsupportedWidth(7).to_string(),
-            "unsupported CRC width 7: must be 5, 8, 16, 31, 32 or 64"
+            if cfg!(feature = "narrow-widths") {
+                "unsupported CRC width 7: must be 5, 8, 16, 31, 32 or 64"
+            } else {
+                "unsupported CRC width 7: must be 16, 32 or 64"
+            }
         );
         assert_eq!(
             CrcError::MismatchedReflection.to_string(),

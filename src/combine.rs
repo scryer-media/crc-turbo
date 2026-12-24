@@ -130,7 +130,7 @@ impl Field {
     #[inline]
     fn new(poly: u64, width: u8) -> Self {
         assert!(
-            matches!(width, 5 | 8 | 16 | 31 | 32 | 64),
+            crate::structs::supported_width(width),
             "Unsupported CRC width: {width}"
         );
 
@@ -345,7 +345,7 @@ impl CrcCombine {
     /// [`CrcCombine::try_new_with_params`] without moving the parameters.
     #[inline]
     pub(crate) fn try_from_params(params: &CrcParams, len: u64) -> Result<Self, CrcError> {
-        if !matches!(params.width, 5 | 8 | 16 | 31 | 32 | 64) {
+        if !crate::structs::supported_width(params.width) {
             return Err(CrcError::UnsupportedWidth(params.width));
         }
         if params.refin != params.refout {

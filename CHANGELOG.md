@@ -547,6 +547,8 @@ own changelog up to the fork point continues below, unchanged.
   `simd128`, and on the tables elsewhere; `CrcAlgorithm`, the C enum and the
   C header gain their variants, and `checksum_combine`, `CrcCombine` and
   `Digest` handle the narrow widths. By MuntasirSZN. See 1.14.0.
+- They sit behind the `narrow-widths` feature, which is a default feature,
+  so a build that turns it off carries none of their code or tables.
 - `CrcAlgorithm` is `#[non_exhaustive]`, which it is not in crc-fast: a
   `match` on it needs a wildcard arm. The variants crc-fast has keep their
   numbers. See 1.14.0.
@@ -569,6 +571,13 @@ unchanged, except that the AVX-512 tiers now require AVX512F to be reported.
   (with `output_size` rounded up to whole bytes) support them. The software
   tables grow from fifty algorithms (664 KiB) to seventy-four (1,048 KiB).
   Contributed by MuntasirSZN, from their own fork of crc-fast.
+- New `narrow-widths` feature, a default feature that `ffi` enables too: the
+  CRC-5, CRC-8 and CRC-31 algorithms and custom parameters of those widths.
+  A build without it has the algorithms and widths of 1.13.0 and compiles
+  none of the narrow widths' `CrcAlgorithm` variants, kernels and tables
+  (384 KiB of stored tables); `CrcParams::try_new` returns
+  `UnsupportedWidth` for 5, 8 and 31 there. A dependency with
+  `default-features = false` names the feature to have them.
 - `params_for_algorithm` and `width_for_algorithm` return an algorithm's
   catalogue parameters and width in bits; `try_params_for_algorithm` and
   `try_width_for_algorithm` return `MissingParams` for the `Custom`

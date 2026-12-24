@@ -439,10 +439,11 @@ macro_rules! list_offsets {
 }
 
 macro_rules! tiers {
-    ($($width:literal, $poly:literal => $name:ident {
+    ($($(#[$meta:meta])* $width:literal, $poly:literal => $name:ident {
         $($source:tt: [$(($scale:literal, $min_len:expr)),+]),+
     })+) => {
         $(
+            $(#[$meta])*
             mod $name {
                 use super::*;
 
@@ -486,7 +487,7 @@ macro_rules! tiers {
         /// them as a constant.
         pub(crate) const fn dispatch(width: u8, poly: u64) -> Tiers {
             match (width, poly) {
-                $(($width, $poly) => $name::TIERS,)+
+                $($(#[$meta])* ($width, $poly) => $name::TIERS,)+
                 _ => Tiers::NONE,
             }
         }
@@ -495,8 +496,11 @@ macro_rules! tiers {
         pub(crate) const MIN_LEN: usize = {
             let mut min = usize::MAX;
             $(
-                if $name::TIERS.min_len() < min {
-                    min = $name::TIERS.min_len();
+                $(#[$meta])*
+                {
+                    if $name::TIERS.min_len() < min {
+                        min = $name::TIERS.min_len();
+                    }
                 }
             )+
             min
@@ -506,11 +510,16 @@ macro_rules! tiers {
         /// reduction depends on this.
         const TABLE_TAIL_MAX: usize = {
             let mut max = 0;
-            $($($(
-                if keep(list_offsets!($source, $width, $poly), $scale) + 15 > max {
-                    max = keep(list_offsets!($source, $width, $poly), $scale) + 15;
+            $(
+                $(#[$meta])*
+                {
+                    $($(
+                        if keep(list_offsets!($source, $width, $poly), $scale) + 15 > max {
+                            max = keep(list_offsets!($source, $width, $poly), $scale) + 15;
+                        }
+                    )+)+
                 }
-            )+)+)+
+            )+
             max
         };
 
@@ -518,17 +527,22 @@ macro_rules! tiers {
         #[cfg(test)]
         const FORCED_TAIL_MAX: usize = {
             let mut max = 0;
-            $($(
-                if keep(list_offsets!($source, $width, $poly), 4) + 15 > max {
-                    max = keep(list_offsets!($source, $width, $poly), 4) + 15;
+            $(
+                $(#[$meta])*
+                {
+                    $(
+                        if keep(list_offsets!($source, $width, $poly), 4) + 15 > max {
+                            max = keep(list_offsets!($source, $width, $poly), 4) + 15;
+                        }
+                    )+
                 }
-            )+)+
+            )+
             max
         };
 
         /// Every generator in the table with its multiples, for the tests.
         #[cfg(test)]
-        const GENERATORS: &[(u8, u64, &[List])] = &[$(($width, $poly, $name::LISTS)),+];
+        const GENERATORS: &[(u8, u64, &[List])] = &[$($(#[$meta])* ($width, $poly, $name::LISTS)),+];
     };
 }
 
@@ -545,18 +559,31 @@ pub(crate) const TAIL_MAX: usize = FORCED_TAIL_MAX;
 // `arch::sparse` lists for the generator; a list of offsets is a multiple used here alone. Over a
 // generator's multiples the tiers are in order of `min_len`, and a longer input takes the last
 // tier it reaches. What a tier leaves goes to a tier before it when that takes it.
+// The narrow widths' generators are in the table only with the `narrow-widths` feature.
 tiers! {
+    #[cfg(feature = "narrow-widths")]
     5, 0x05 => crc5_05 { [93]: [(1, 512), (4, 4096)] }
+    #[cfg(feature = "narrow-widths")]
     5, 0x09 => crc5_09 { [93]: [(1, 512), (4, 4096)] }
+    #[cfg(feature = "narrow-widths")]
     5, 0x15 => crc5_15 { [75]: [(1, 512), (4, 4096)] }
+    #[cfg(feature = "narrow-widths")]
     8, 0x07 => crc8_07 { [127]: [(1, 512), (4, 4096)] }
+    #[cfg(feature = "narrow-widths")]
     8, 0x1d => crc8_1d { [255]: [(1, 512), (4, 4096)] }
+    #[cfg(feature = "narrow-widths")]
     8, 0x2f => crc8_2f { [127]: [(1, 512), (4, 4096)] }
+    #[cfg(feature = "narrow-widths")]
     8, 0x31 => crc8_31 { [127]: [(1, 512), (4, 4096)] }
+    #[cfg(feature = "narrow-widths")]
     8, 0x39 => crc8_39 { [68]: [(1, 512), (4, 4096)] }
+    #[cfg(feature = "narrow-widths")]
     8, 0x49 => crc8_49 { [105]: [(1, 512), (4, 4096)] }
+    #[cfg(feature = "narrow-widths")]
     8, 0x9b => crc8_9b { [127]: [(1, 512), (4, 4096)] }
+    #[cfg(feature = "narrow-widths")]
     8, 0xa7 => crc8_a7 { [127]: [(1, 512), (4, 4096)] }
+    #[cfg(feature = "narrow-widths")]
     8, 0xd5 => crc8_d5 { [93]: [(1, 512), (4, 4096)] }
     16, 0x0589 => crc16_0589 { sparse: [(2, 8192)] }
     16, 0x080b => crc16_080b { sparse: [(2, 2048), (4, 16384)] }
@@ -570,6 +597,7 @@ tiers! {
     16, 0x8bb7 => crc16_8bb7 { sparse: [(2, 2048), (4, 16384)] }
     16, 0xa097 => crc16_a097 { sparse: [(2, 2048), (4, 16384)] }
     16, 0xc867 => crc16_c867 { sparse: [(2, 2048), (4, 16384)] }
+    #[cfg(feature = "narrow-widths")]
     31, 0x04c11db7 => crc31_04c11db7 { [78, 153, 241, 247, 258]: [(1, 1024), (2, 4096), (4, 16384)] }
     32, 0x000000af => crc32_000000af { sparse: [(2, 2048), (4, 16384)] }
     32, 0x04c11db7 => crc32_04c11db7 { sparse: [(2, 2048), (4, 65536)] }

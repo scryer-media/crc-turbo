@@ -10,11 +10,16 @@ use crc_turbo::{checksum_with_params, CrcParams, Digest};
 /// (width, poly, init, reflected, xorout, check): CRC-5/USB, CRC-5/G-704, CRC-8/SMBUS,
 /// CRC-8/ROHC, CRC-31/PHILIPS, CRC-16/IBM-SDLC, CRC-16/UMTS, CRC-16/RIELLO,
 /// CRC-32/ISO-HDLC, CRC-32/BZIP2, CRC-64/XZ and CRC-64/ECMA-182.
-const CASES: [(u8, u64, u64, bool, u64, u64); 12] = [
+const CASES: &[(u8, u64, u64, bool, u64, u64)] = &[
+    #[cfg(feature = "narrow-widths")]
     (5, 0x05, 0x1f, true, 0x1f, 0x19),
+    #[cfg(feature = "narrow-widths")]
     (5, 0x15, 0x00, true, 0x00, 0x07),
+    #[cfg(feature = "narrow-widths")]
     (8, 0x07, 0x00, false, 0x00, 0xf4),
+    #[cfg(feature = "narrow-widths")]
     (8, 0x07, 0xff, true, 0x00, 0xd0),
+    #[cfg(feature = "narrow-widths")]
     (
         31,
         0x04c1_1db7,
@@ -55,7 +60,7 @@ const CASES: [(u8, u64, u64, bool, u64, u64); 12] = [
 
 #[test]
 fn custom_parameters_give_the_check_values() {
-    for (width, poly, init, reflected, xorout, check) in CASES {
+    for &(width, poly, init, reflected, xorout, check) in CASES {
         let params = CrcParams::new("custom", width, poly, init, reflected, xorout, check);
         assert_eq!(
             checksum_with_params(params, b"123456789"),
@@ -67,7 +72,7 @@ fn custom_parameters_give_the_check_values() {
 
 #[test]
 fn custom_parameters_carry_state_across_updates() {
-    for (width, poly, init, reflected, xorout, check) in CASES {
+    for &(width, poly, init, reflected, xorout, check) in CASES {
         let params = CrcParams::new("custom", width, poly, init, reflected, xorout, check);
         let mut digest = Digest::new_with_params(params);
         digest.update(b"1234");

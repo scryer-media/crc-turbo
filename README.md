@@ -100,6 +100,7 @@ The library supports various feature flags for different environments:
 * `std` - Standard library support, includes `alloc`
 * `ffi` - the C functions declared in `libcrc_turbo.h`, which `capi/` builds into the C libraries
 * `panic-handler` - provides a panic handler in a `no_std` build; an embedded application leaves it off and brings its own
+* `narrow-widths` - the CRC-5, CRC-8 and CRC-31 algorithms and custom parameters of those widths. Without it the crate has the CRC-16, CRC-32 and CRC-64 algorithms only and compiles none of the narrow widths' kernels and tables; see [Binary size](#binary-size)
 
 ### Optional Features
 * `alloc` - Heap allocation support: the `digest` traits, `get_calculator_target`, and faster checksum combining on `aarch64`, `x86_64` and `x86`. `Digest` itself, checksum combining and custom parameters work without it
@@ -124,6 +125,9 @@ algorithms, 1,048 KiB in all:
 | CRC-64 |      7 | 32 KiB | 224 KiB   |
 |        |     74 |        | 1,048 KiB |
 
+A build without the `narrow-widths` feature has no CRC-5, CRC-8 or CRC-31 tables, 384 KiB of the
+total, nor their `CrcAlgorithm` variants and kernels.
+
 When the algorithm is a constant, link-time optimisation keeps only its table. When it is chosen at
 run time, as in `Digest::new(algorithm)` with a stored algorithm, the linker keeps all seventy-four. The
 `generated-tables` feature stores none of them: each algorithm's table is generated on its first
@@ -140,8 +144,9 @@ Turn the default features off to use the crate without the standard library:
 crc-turbo = { version = "1.14", default-features = false }
 ```
 
-Add `features = ["alloc"]` for the `digest` traits, or `features = ["cache"]` to keep the generated
-constants of custom parameters between calls.
+Add `features = ["alloc"]` for the `digest` traits, `features = ["cache"]` to keep the generated
+constants of custom parameters between calls, or `features = ["narrow-widths"]` for CRC-5, CRC-8
+and CRC-31, which are default features too.
 
 A `no_std` build has the same x86, x86_64, aarch64 and 32-bit ARM kernels as a `std` build, the
 CRC-32/ISCSI and CRC-32/ISO-HDLC fusion kernels and their plan for Arm Neoverse V2 included. The tier
