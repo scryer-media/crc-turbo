@@ -91,15 +91,16 @@ own changelog up to the fork point continues below, unchanged.
 
 ### Binary size
 
-- New `generated-tables` feature: the fifty built-in lookup tables
-  (664 KiB) are generated on first use instead of stored, so a binary that
-  picks its algorithm at run time no longer carries every table. On
-  aarch64 a release build choosing among three algorithms shrinks from
-  1,062,560 to 385,584 bytes. The tables are those the stored ones were
-  generated from, and a test checks every built-in algorithm against the
+- New `generated-tables` feature: the built-in lookup tables (664 KiB for
+  the fifty CRC-16, CRC-32 and CRC-64 algorithms it was added with, 1,048
+  KiB for the seventy-four since 1.14.0) are generated on first use
+  instead of stored, so a binary that picks its algorithm at run time no
+  longer carries every table. With the fifty, on aarch64 a release build
+  choosing among three algorithms shrinks from 1,062,560 to 385,584 bytes.
+  The tables are those the stored ones were generated from, and a test checks every built-in algorithm against the
   generator either way. Requested in crc-fast#61 by jacobloveless, whose
   per-width table features this replaces with one feature that covers
-  every algorithm a binary does not use, without fifty feature flags.
+  every algorithm a binary does not use, without a feature flag for each.
 - On targets without an accelerated path (WebAssembly, and every
   architecture but x86, x86_64 and aarch64) each built-in algorithm has a
   calculator of its own that names its table, so a module using one
@@ -113,10 +114,11 @@ own changelog up to the fork point continues below, unchanged.
 
 ### WebAssembly
 
-- On WebAssembly, every generator with a sparse multiple of the right shape
-  (all but CRC-32/XFER and six of the seven CRC-64 generators) skips the
-  tables for most of a long input, so 43 of the 50 built-in algorithms are
-  faster there, up to 4.3x for CRC-16/DNP at 64 KiB. See 1.11.1.
+- On WebAssembly, every CRC-16, CRC-32 and CRC-64 generator with a sparse
+  multiple of the right shape (all but CRC-32/XFER and six of the seven
+  CRC-64 generators) skips the tables for most of a long input, so 43 of
+  those 50 algorithms are faster there, up to 4.3x for CRC-16/DNP at 64 KiB.
+  See 1.11.1.
 - A WebAssembly build with `simd128` enabled reduces long inputs by sparse
   multiples in 16-byte vectors first, for every built-in algorithm. See
   1.14.0.
@@ -173,7 +175,7 @@ own changelog up to the fork point continues below, unchanged.
   each carry-less multiply folds two streams, and byte-reverses forward
   (non-reflected) CRCs within each 128-bit lane, so no load needs a
   lane-crossing permute. It reuses the existing fold keys and reduction, so
-  it covers every CRC-16, CRC-32 and CRC-64 algorithm in both bit orders;
+  it covers every built-in algorithm in both bit orders;
   CRC-32/ISCSI keeps its SSE4.2 fusion path. AVX-512 CPUs keep their tiers.
   A test forces the tier on any CPU that has it and checks every algorithm
   against the table-driven implementation from unaligned starts and a
@@ -345,7 +347,7 @@ own changelog up to the fork point continues below, unchanged.
   time from `AT_HWCAP` and `AT_HWCAP2`; upstream runs the tables there.
   `arm-neon-pmull-crc` runs CRC-32/ISO-HDLC and CRC-32/ISCSI on three CRC32
   instruction streams or four PMULL lanes by length, and every other
-  reflected or forward CRC-16, CRC-32 and CRC-64 on a PMULL fold.
+  reflected or forward CRC on a PMULL fold.
   `arm-neon-pmull` runs the fold for every width, and `arm-scalar-crc` runs
   the CRC32 instructions for the two CRC-32 variants. A CPU with none of
   these keeps the tables. The kernels are whole routines in assembly and
@@ -411,8 +413,8 @@ own changelog up to the fork point continues below, unchanged.
   as undefined behaviour (the address was compared, never read). It is
   wrapping arithmetic now. Upstream's Miri lane runs on x86_64 only, so it
   never saw this.
-- The combine field asserts a width of exactly 16, 32 or 64, as its
-  documentation says, instead of accepting any width from 16 to 64.
+- The combine field asserts a supported width (5, 8, 16, 31, 32 or 64), as
+  its documentation says, instead of accepting any width from 16 to 64.
 - `checksum_combine` masks both checksums to the CRC width; crc-fast 1.10
   passed stray high bits of a malformed `checksum2` through. Catalogued
   inputs are unaffected.
@@ -527,14 +529,29 @@ own changelog up to the fork point continues below, unchanged.
 - `Digest::combine` wraps the byte count instead of overflowing, and the
   public table generators assert their width.
 
+### Checksum CLI
+
+- `checksum` masks its result to the algorithm's width, prints lower-case
+  hex padded to that width (`0x0376e6e7`, `0x0ce9e46c`), and adds
+  `--format base64` over the big-endian checksum bytes (RFC 4648). New
+  `params_for_algorithm` and `width_for_algorithm` expose the catalogue
+  metadata the formatting uses. Requested in crc-fast#45 by MrCreosote;
+  implemented in the crc-fast-rust fork. See 1.14.0.
+
 ### CRC-5, CRC-8 and CRC-31
 
 - All catalogued variants of CRC-5, CRC-8 and CRC-31 are supported, with
-  custom parameters for widths 5, 8, 16, 31, 32 and 64. They reuse the
-  scaled 32-bit folding kernels on x86, x86_64 and aarch64 and the table
-  fallback elsewhere; `CrcAlgorithm`, the C enum and the C header gain their
-  variants, and `checksum_combine`, `CrcCombine` and `Digest` handle the
-  narrow widths. From the crc-fast-rust fork (see CONTRIBUTORS.md). See 1.14.0.
+  custom parameters for widths 5, 8, 16, 31, 32 and 64. They run in 32-bit
+  space on the folding kernels of every x86, x86_64 and aarch64 tier and on
+  32-bit ARM's PMULL fold, on a reduction of their own on WebAssembly with
+  `simd128`, and on the tables elsewhere; `CrcAlgorithm`, the C enum and the
+  C header gain their variants, and `checksum_combine`, `CrcCombine` and
+  `Digest` handle the narrow widths. By MuntasirSZN. See 1.14.0.
+- They sit behind the `narrow-widths` feature, which is a default feature,
+  so a build that turns it off carries none of their code or tables.
+- `CrcAlgorithm` is `#[non_exhaustive]`, which it is not in crc-fast: a
+  `match` on it needs a wildcard arm. The variants crc-fast has keep their
+  numbers. See 1.14.0.
 
 ## 1.14.0 - 2026-12-21
 
@@ -546,14 +563,30 @@ unchanged, except that the AVX-512 tiers now require AVX512F to be reported.
 
 - CRC-5, CRC-8 and CRC-31 support: all 24 catalogued variants (3 CRC-5,
   20 CRC-8, CRC-31/PHILIPS) are built in, and custom parameters accept
-  widths 5, 8, 16, 31, 32 and 64. The new widths use the existing scaled
-  32-bit folding kernels on x86, x86_64 and aarch64, and the table fallback
-  elsewhere. `CrcAlgorithm`, `CrcTurboAlgorithm` and the C header gain the
-  variants; `checksum_combine`, `CrcCombine` and `Digest` (with `output_size`
-  rounded up to whole bytes) support them. The software tables grow from
-  fifty algorithms (664 KiB) to seventy-four (1,048 KiB).
-- Ported from the crc-fast-rust fork's CRC-5/8/31 work, credited in
-  CONTRIBUTORS.md.
+  widths 5, 8, 16, 31, 32 and 64. The new widths run in 32-bit space on the
+  existing folding kernels of every x86, x86_64 and aarch64 tier and on
+  32-bit ARM's PMULL fold, on the WebAssembly `simd128` reduction below, and
+  on the tables elsewhere. `CrcAlgorithm`, `CrcTurboAlgorithm` and the C
+  header gain the variants; `checksum_combine`, `CrcCombine` and `Digest`
+  (with `output_size` rounded up to whole bytes) support them. The software
+  tables grow from fifty algorithms (664 KiB) to seventy-four (1,048 KiB).
+  Contributed by MuntasirSZN, from their own fork of crc-fast.
+- New `narrow-widths` feature, a default feature that `ffi` enables too: the
+  CRC-5, CRC-8 and CRC-31 algorithms and custom parameters of those widths.
+  A build without it has the algorithms and widths of 1.13.0 and compiles
+  none of the narrow widths' `CrcAlgorithm` variants, kernels and tables
+  (384 KiB of stored tables); `CrcParams::try_new` returns
+  `UnsupportedWidth` for 5, 8 and 31 there. A dependency with
+  `default-features = false` names the feature to have them.
+- `params_for_algorithm` and `width_for_algorithm` return an algorithm's
+  catalogue parameters and width in bits; `try_params_for_algorithm` and
+  `try_width_for_algorithm` return `MissingParams` for the `Custom`
+  algorithms, where those panic.
+- `checksum --format base64` prints the checksum's big-endian bytes in
+  standard RFC 4648 Base64. Hex output is now masked to the algorithm's
+  width and zero-padded to whole hex digits (`0x0376e6e7` for CRC-32/MPEG-2,
+  `0x19` for CRC-5/USB); decimal output is masked too. Requested in
+  crc-fast#45 by MrCreosote; by MuntasirSZN.
 - `assume_cpu_features` and `CpuFeatures`, for callers that know what their
   CPU has where the crate cannot find out, such as a kernel or firmware. The
   function is `unsafe`: the caller asserts that the CPU has the features and
@@ -598,6 +631,15 @@ unchanged, except that the AVX-512 tiers now require AVX512F to be reported.
 
 ### Changed with and without `std`
 
+- `CrcAlgorithm` is `#[non_exhaustive]` and has 24 more variants, declared
+  after the existing ones, which keep their numbers. A `match` on it outside
+  this crate needs a wildcard arm, and later additions will not break one
+  that has it.
+- Custom parameters of width 5, 8 or 31 are accepted, where
+  `CrcParams::try_new` returned `UnsupportedWidth` and `CrcParams::new`
+  panicked.
+- The `get-custom-params` tool prints `CrcAlgorithm::CrcCustom` for every
+  width, and rejects a width above 255 instead of truncating it.
 - The `x86_64-avx512-pclmulqdq` and `x86_64-avx512-vpclmulqdq` tiers are
   selected only when AVX512F is reported as well as AVX512VL and AVX512BW.
   Only the last two were checked. Where a hypervisor masks AVX512F alone, the

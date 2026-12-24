@@ -49449,6 +49449,7 @@ pub mod crc64 {
     ];
 }
 
+#[cfg(feature = "narrow-widths")]
 pub mod crc5 {
     //! CRC-5 lookup tables
 
@@ -51334,6 +51335,7 @@ pub mod crc5 {
     ];
 }
 
+#[cfg(feature = "narrow-widths")]
 pub mod crc8 {
     //! CRC-8 lookup tables
 
@@ -63878,6 +63880,7 @@ pub mod crc8 {
     ];
 }
 
+#[cfg(feature = "narrow-widths")]
 pub mod crc31 {
     //! CRC-31 lookup tables
 

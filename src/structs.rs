@@ -36,19 +36,23 @@ pub struct Algorithm<W> {
     pub residue: W,
 }
 
+#[cfg(feature = "narrow-widths")]
 /// CRC-5 width implementation
 #[derive(Clone, Copy)]
 pub struct Width5;
 
+#[cfg(feature = "narrow-widths")]
 impl CrcWidth for Width5 {
     const WIDTH: u32 = 5;
     type Value = u8;
 }
 
+#[cfg(feature = "narrow-widths")]
 /// CRC-8 width implementation
 #[derive(Clone, Copy)]
 pub struct Width8;
 
+#[cfg(feature = "narrow-widths")]
 impl CrcWidth for Width8 {
     const WIDTH: u32 = 8;
     type Value = u8;
@@ -63,10 +67,12 @@ impl CrcWidth for Width16 {
     type Value = u16;
 }
 
+#[cfg(feature = "narrow-widths")]
 /// CRC-31 width implementation
 #[derive(Clone, Copy)]
 pub struct Width31;
 
+#[cfg(feature = "narrow-widths")]
 impl CrcWidth for Width31 {
     const WIDTH: u32 = 31;
     type Value = u32;
@@ -106,6 +112,13 @@ impl CrcCalculator for Calculator {
         crate::test::PARAMS_SEEN.with(|seen| seen.set(params as *const CrcParams as usize));
         unsafe { arch::update(state, data, params) }
     }
+}
+
+/// Whether this build computes CRCs of `width` bits: 16, 32 and 64, and with the `narrow-widths`
+/// feature 5, 8 and 31.
+pub(crate) const fn supported_width(width: u8) -> bool {
+    matches!(width, 16 | 32 | 64)
+        || (cfg!(feature = "narrow-widths") && matches!(width, 5 | 8 | 31))
 }
 
 impl CrcParams {
@@ -168,7 +181,7 @@ impl CrcParams {
         check: u64,
     ) -> Result<Self, CrcError> {
         // Checked before the keys are generated, which the generator cannot do for another width.
-        if !matches!(width, 5 | 8 | 16 | 31 | 32 | 64) {
+        if !supported_width(width) {
             return Err(CrcError::UnsupportedWidth(width));
         }
         // A value with bits above the width is not a polynomial of that width; the tiers would
@@ -283,15 +296,44 @@ mod initial_state_tests {
 
     #[test]
     fn a_polynomial_outside_its_width_is_rejected() {
-        for (width, poly) in [(16u8, 0x1_1021u64), (16, 1 << 63), (32, 0x1_04c1_1db7)] {
+        for (width, poly) in [
+            #[cfg(feature = "narrow-widths")]
+            (5, 0x25),
+            #[cfg(feature = "narrow-widths")]
+            (8, 0x107),
+            (16u8, 0x1_1021u64),
+            (16, 1 << 63),
+            #[cfg(feature = "narrow-widths")]
+            (31, 1 << 31),
+            (32, 0x1_04c1_1db7),
+        ] {
             assert_eq!(
                 CrcParams::try_new("custom", width, poly, 0, true, 0, 0).unwrap_err(),
                 CrcError::PolyOutsideWidth { width, poly }
             );
         }
+        #[cfg(feature = "narrow-widths")]
+        assert!(CrcParams::try_new("custom", 5, 0x1f, 0, false, 0, 0).is_ok());
+        #[cfg(feature = "narrow-widths")]
+        assert!(CrcParams::try_new("custom", 8, 0xff, 0, false, 0, 0).is_ok());
         assert!(CrcParams::try_new("custom", 16, 0xffff, 0, false, 0, 0).is_ok());
+        #[cfg(feature = "narrow-widths")]
+        assert!(CrcParams::try_new("custom", 31, 0x7fff_ffff, 0, false, 0, 0).is_ok());
         assert!(CrcParams::try_new("custom", 32, 0xffff_ffff, 0, false, 0, 0).is_ok());
         assert!(CrcParams::try_new("custom", 64, u64::MAX, 0, false, 0, 0).is_ok());
+    }
+
+    /// Without the `narrow-widths` feature the narrow widths are refused, as any other
+    /// unsupported width is.
+    #[test]
+    #[cfg(not(feature = "narrow-widths"))]
+    fn the_narrow_widths_are_refused_without_their_feature() {
+        for width in [5u8, 8, 31] {
+            assert_eq!(
+                CrcParams::try_new("custom", width, 1, 0, false, 0, 0).unwrap_err(),
+                CrcError::UnsupportedWidth(width)
+            );
+        }
     }
 
     #[test]

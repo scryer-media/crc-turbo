@@ -341,17 +341,21 @@ static CUSTOM_CRC64_CACHE: Once<Mutex<HashMap<Crc64Key, Crc64CacheValue>>> = Onc
 
 // Cache key for the narrow widths computed in 32-bit space (CRC-5, CRC-8, CRC-31):
 // the width, polynomial and bit order determine the table.
+#[cfg(feature = "narrow-widths")]
 #[cfg(feature = "alloc")]
 #[cfg(any(feature = "std", feature = "cache"))]
 type CrcScaledKey = (u8, u32, bool);
+#[cfg(feature = "narrow-widths")]
 #[cfg(feature = "alloc")]
 #[cfg(any(feature = "std", feature = "cache"))]
 type CrcScaledCacheValue = &'static [[u32; 256]; 16];
 
+#[cfg(feature = "narrow-widths")]
 #[cfg(feature = "alloc")]
 #[cfg(feature = "std")]
 static CUSTOM_SCALED_CACHE: OnceLock<Mutex<HashMap<CrcScaledKey, CrcScaledCacheValue>>> =
     OnceLock::new();
+#[cfg(feature = "narrow-widths")]
 #[cfg(feature = "alloc")]
 #[cfg(all(not(feature = "std"), feature = "cache"))]
 static CUSTOM_SCALED_CACHE: Once<Mutex<HashMap<CrcScaledKey, CrcScaledCacheValue>>> = Once::new();
@@ -364,6 +368,7 @@ static CUSTOM_SCALED_CACHE: Once<Mutex<HashMap<CrcScaledKey, CrcScaledCacheValue
 #[allow(deprecated)]
 pub(crate) fn update(state: u64, data: &[u8], params: &CrcParams) -> u64 {
     match params.width {
+        #[cfg(feature = "narrow-widths")]
         5 | 8 | 31 => update_scaled(state as u32, data, params) as u64,
         16 => update_crc16(state as u16, data, params) as u64,
         32 => update_crc32(state as u32, data, params) as u64,
@@ -372,6 +377,7 @@ pub(crate) fn update(state: u64, data: &[u8], params: &CrcParams) -> u64 {
     }
 }
 
+#[cfg(feature = "narrow-widths")]
 /// Update a width below 32 bits through a table computed in 32-bit space: reflected
 /// registers live in the low bits, forward registers are shifted to the top before the
 /// update and shifted back after it. On WebAssembly with `simd128` the reductions in 16-byte
@@ -409,6 +415,7 @@ fn scaled_u32_update(
     }
 }
 
+#[cfg(feature = "narrow-widths")]
 /// The table update for CRC-5, CRC-8 and CRC-31.
 fn update_scaled(state: u32, data: &[u8], params: &CrcParams) -> u32 {
     match builtin_table_u32(params.algorithm) {
@@ -424,6 +431,7 @@ fn update_scaled(state: u32, data: &[u8], params: &CrcParams) -> u32 {
     }
 }
 
+#[cfg(feature = "narrow-widths")]
 #[cfg(feature = "alloc")]
 fn update_scaled_custom(state: u32, data: &[u8], params: &CrcParams) -> u32 {
     let width = params.width;
@@ -467,6 +475,7 @@ fn update_scaled_custom(state: u32, data: &[u8], params: &CrcParams) -> u32 {
     )
 }
 
+#[cfg(feature = "narrow-widths")]
 #[cfg(feature = "alloc")]
 #[cfg(any(feature = "std", feature = "cache"))]
 #[cold]
@@ -501,6 +510,7 @@ fn update_scaled_custom_miss(state: u32, data: &[u8], params: &CrcParams) -> u32
     scaled_u32_update(state, table, refin, data, width, kernels)
 }
 
+#[cfg(feature = "narrow-widths")]
 #[cfg(not(feature = "alloc"))]
 #[inline(never)]
 fn update_scaled_custom(state: u32, data: &[u8], params: &CrcParams) -> u32 {
@@ -619,15 +629,20 @@ macro_rules! const_kernels {
     allow(dead_code)
 )]
 pub(crate) mod calc {
+    #[cfg(feature = "narrow-widths")]
+    use super::scaled_u32_update;
     use super::{
-        builtin_table_u16, builtin_table_u32, builtin_table_u64, scaled_u32_update,
-        table_update_u16, table_update_u32, table_update_u64, Kernels,
+        builtin_table_u16, builtin_table_u32, builtin_table_u64, table_update_u16,
+        table_update_u32, table_update_u64, Kernels,
     };
-    use crate::{crc16, crc31, crc32, crc5, crc64, crc8, CrcAlgorithm, CrcParams};
+    use crate::{crc16, crc32, crc64, CrcAlgorithm, CrcParams};
+    #[cfg(feature = "narrow-widths")]
+    use crate::{crc31, crc5, crc8};
 
     macro_rules! calculators {
-        ($($alg:ident: $width:tt $params:path;)+) => {
+        ($($(#[$meta:meta])* $alg:ident: $width:tt $params:path;)+) => {
             $(
+                $(#[$meta])*
                 #[doc = concat!("The `", stringify!($alg), "` calculator.")]
                 pub(crate) fn $alg(state: u64, data: &[u8], _params: &CrcParams) -> u64 {
                     calculators!(@update $width, $alg, $params, state, data)
@@ -637,7 +652,7 @@ pub(crate) mod calc {
             /// Every calculator and its algorithm, for the tests.
             #[cfg(test)]
             pub(crate) const ALL: &[(CrcAlgorithm, crate::CalculatorFn)] =
-                &[$((CrcAlgorithm::$alg, $alg as crate::CalculatorFn)),+];
+                &[$($(#[$meta])* (CrcAlgorithm::$alg, $alg as crate::CalculatorFn)),+];
         };
         (@update 16, $alg:ident, $params:path, $state:ident, $data:ident) => {{
             let (table, refin) = builtin(builtin_table_u16(CrcAlgorithm::$alg));
@@ -698,29 +713,53 @@ pub(crate) mod calc {
         Crc16Umts: 16 crc16::consts::CRC16_UMTS;
         Crc16Usb: 16 crc16::consts::CRC16_USB;
         Crc16Xmodem: 16 crc16::consts::CRC16_XMODEM;
+        #[cfg(feature = "narrow-widths")]
         Crc5Usb: scaled crc5::consts::CRC5_USB;
+        #[cfg(feature = "narrow-widths")]
         Crc5EpcC1G2: scaled crc5::consts::CRC5_EPC_C1G2;
+        #[cfg(feature = "narrow-widths")]
         Crc5G704: scaled crc5::consts::CRC5_G_704;
+        #[cfg(feature = "narrow-widths")]
         Crc8Smbus: scaled crc8::consts::CRC8_SMBUS;
+        #[cfg(feature = "narrow-widths")]
         Crc8I4321: scaled crc8::consts::CRC8_I_432_1;
+        #[cfg(feature = "narrow-widths")]
         Crc8Rohc: scaled crc8::consts::CRC8_ROHC;
+        #[cfg(feature = "narrow-widths")]
         Crc8GsmA: scaled crc8::consts::CRC8_GSM_A;
+        #[cfg(feature = "narrow-widths")]
         Crc8MifareMad: scaled crc8::consts::CRC8_MIFARE_MAD;
+        #[cfg(feature = "narrow-widths")]
         Crc8ICode: scaled crc8::consts::CRC8_I_CODE;
+        #[cfg(feature = "narrow-widths")]
         Crc8Hitag: scaled crc8::consts::CRC8_HITAG;
+        #[cfg(feature = "narrow-widths")]
         Crc8SaeJ1850: scaled crc8::consts::CRC8_SAE_J1850;
+        #[cfg(feature = "narrow-widths")]
         Crc8Tech3250: scaled crc8::consts::CRC8_TECH_3250;
+        #[cfg(feature = "narrow-widths")]
         Crc8Opensafety: scaled crc8::consts::CRC8_OPENSAFETY;
+        #[cfg(feature = "narrow-widths")]
         Crc8Autosar: scaled crc8::consts::CRC8_AUTOSAR;
+        #[cfg(feature = "narrow-widths")]
         Crc8MaximDow: scaled crc8::consts::CRC8_MAXIM_DOW;
+        #[cfg(feature = "narrow-widths")]
         Crc8Nrsc5: scaled crc8::consts::CRC8_NRSC_5;
+        #[cfg(feature = "narrow-widths")]
         Crc8Darc: scaled crc8::consts::CRC8_DARC;
+        #[cfg(feature = "narrow-widths")]
         Crc8GsmB: scaled crc8::consts::CRC8_GSM_B;
+        #[cfg(feature = "narrow-widths")]
         Crc8Lte: scaled crc8::consts::CRC8_LTE;
+        #[cfg(feature = "narrow-widths")]
         Crc8Wcdma: scaled crc8::consts::CRC8_WCDMA;
+        #[cfg(feature = "narrow-widths")]
         Crc8Cdma2000: scaled crc8::consts::CRC8_CDMA2000;
+        #[cfg(feature = "narrow-widths")]
         Crc8Bluetooth: scaled crc8::consts::CRC8_BLUETOOTH;
+        #[cfg(feature = "narrow-widths")]
         Crc8DvbS2: scaled crc8::consts::CRC8_DVB_S2;
+        #[cfg(feature = "narrow-widths")]
         Crc31Philips: scaled crc31::consts::CRC31_PHILIPS;
         Crc32Aixm: 32 crc32::consts::CRC32_AIXM;
         Crc32Autosar: 32 crc32::consts::CRC32_AUTOSAR;
@@ -759,7 +798,8 @@ pub(crate) fn update_sparse(
     update(0, &tail[..len], params)
 }
 
-/// The number of tables each width's custom-table cache holds, CRC-16, CRC-32 and CRC-64.
+/// The number of tables the CRC-16, CRC-32 and CRC-64 custom-table caches hold. The cache of the
+/// narrow widths, CRC-5, CRC-8 and CRC-31, is not counted.
 #[cfg(all(test, any(feature = "std", feature = "cache")))]
 fn cached_custom_tables() -> [usize; 3] {
     #[cfg(feature = "std")]
@@ -831,6 +871,7 @@ nibble_update!(nibble_update_u16, u16, 16);
 nibble_update!(nibble_update_u32, u32, 32);
 nibble_update!(nibble_update_u64, u64, 64);
 
+#[cfg(feature = "narrow-widths")]
 /// Custom CRC-5, CRC-8 and CRC-31 without the `alloc` feature, scaled to 32-bit space
 /// around the nibble update.
 #[cfg(any(test, not(feature = "alloc")))]
@@ -1014,29 +1055,53 @@ fn update_crc32(state: u32, data: &[u8], params: &CrcParams) -> u32 {
 #[inline(always)]
 fn builtin_table_u32(algorithm: CrcAlgorithm) -> Option<(&'static [[u32; 256]; 16], bool)> {
     Some(match algorithm {
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc5Usb => (&tables::crc5::CRC5_USB_TABLE, true),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc5EpcC1G2 => (&tables::crc5::CRC5_EPC_C1G2_TABLE, false),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc5G704 => (&tables::crc5::CRC5_G_704_TABLE, true),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Smbus => (&tables::crc8::CRC8_SMBUS_TABLE, false),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8I4321 => (&tables::crc8::CRC8_I_432_1_TABLE, false),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Rohc => (&tables::crc8::CRC8_ROHC_TABLE, true),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8GsmA => (&tables::crc8::CRC8_GSM_A_TABLE, false),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8MifareMad => (&tables::crc8::CRC8_MIFARE_MAD_TABLE, false),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8ICode => (&tables::crc8::CRC8_I_CODE_TABLE, false),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Hitag => (&tables::crc8::CRC8_HITAG_TABLE, false),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8SaeJ1850 => (&tables::crc8::CRC8_SAE_J1850_TABLE, false),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Tech3250 => (&tables::crc8::CRC8_TECH_3250_TABLE, true),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Opensafety => (&tables::crc8::CRC8_OPENSAFETY_TABLE, false),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Autosar => (&tables::crc8::CRC8_AUTOSAR_TABLE, false),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8MaximDow => (&tables::crc8::CRC8_MAXIM_DOW_TABLE, true),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Nrsc5 => (&tables::crc8::CRC8_NRSC_5_TABLE, false),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Darc => (&tables::crc8::CRC8_DARC_TABLE, true),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8GsmB => (&tables::crc8::CRC8_GSM_B_TABLE, false),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Lte => (&tables::crc8::CRC8_LTE_TABLE, false),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Wcdma => (&tables::crc8::CRC8_WCDMA_TABLE, true),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Cdma2000 => (&tables::crc8::CRC8_CDMA2000_TABLE, false),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8Bluetooth => (&tables::crc8::CRC8_BLUETOOTH_TABLE, true),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc8DvbS2 => (&tables::crc8::CRC8_DVB_S2_TABLE, false),
+        #[cfg(feature = "narrow-widths")]
         CrcAlgorithm::Crc31Philips => (&tables::crc31::CRC31_PHILIPS_TABLE, false),
         CrcAlgorithm::Crc32Aixm => (&tables::crc32::CRC32_AIXM_TABLE, false),
         CrcAlgorithm::Crc32Autosar => (&tables::crc32::CRC32_AUTOSAR_TABLE, true),
@@ -1636,7 +1701,7 @@ pub(crate) fn native_update_u64(
 #[cfg(test)]
 mod table_tests {
     use super::*;
-    use crate::test::consts::TEST_ALL_CONFIGS;
+    use crate::test::consts::{tier_configs, TEST_ALL_CONFIGS};
 
     /// Every built-in algorithm's table, stored or generated on first use, is the one its
     /// catalogued parameters generate, with the matching reflection. Under `generated-tables`
@@ -1738,6 +1803,7 @@ mod table_tests {
                 params.refin,
                 data,
             ) as u64,
+            #[cfg(feature = "narrow-widths")]
             5 | 8 | 31 => scaled_u32_update(
                 state as u32,
                 &boxed_table_u32(params.width, params.poly as u32, params.refin),
@@ -1756,8 +1822,8 @@ mod table_tests {
     }
 
     /// The allocation-free path for custom parameters, which a build without `alloc` uses,
-    /// computes what the table path does: every catalogued algorithm's parameters, both bit
-    /// orders, from the initial state and from a carried one.
+    /// computes what the table path does: every catalogued algorithm's parameters and a reflected
+    /// CRC-31, both bit orders, from the initial state and from a carried one.
     #[test]
     #[cfg(feature = "alloc")]
     fn the_allocation_free_custom_path_matches_the_table_path() {
@@ -1769,7 +1835,7 @@ mod table_tests {
         } else {
             &[0, 1, 7, 8, 15, 16, 17, 64, 255, 300]
         };
-        for config in TEST_ALL_CONFIGS {
+        for config in tier_configs() {
             let params = config.get_params();
             for &len in lengths {
                 for state in [
@@ -1789,6 +1855,7 @@ mod table_tests {
                             params.refin,
                             &data[..len],
                         ) as u64,
+                        #[cfg(feature = "narrow-widths")]
                         5 | 8 | 31 => nibble_scaled_u32(
                             state as u32,
                             params.width,
@@ -1856,7 +1923,7 @@ mod table_tests {
         } else {
             &[0, 1, 7, 15, 16, 17, 63, 127, 128, 255, 300]
         };
-        for config in TEST_ALL_CONFIGS {
+        for config in tier_configs() {
             let params = config.get_params();
             if !matches!(params.width, 5 | 8 | 31) {
                 continue;

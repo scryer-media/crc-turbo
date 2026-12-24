@@ -12,6 +12,15 @@ use crate::arch::aarch64::aes::Aarch64AesOps;
 #[cfg(crc_turbo_arch = "aarch64")]
 use crate::arch::aarch64::aes_sha3::Aarch64AesSha3Ops;
 
+#[cfg(all(
+    feature = "narrow-widths",
+    any(
+        crc_turbo_arch = "x86",
+        crc_turbo_arch = "x86_64",
+        crc_turbo_arch = "aarch64"
+    )
+))]
+use crate::structs::{Width31, Width5, Width8};
 #[cfg(any(
     crc_turbo_arch = "x86",
     crc_turbo_arch = "x86_64",
@@ -19,7 +28,7 @@ use crate::arch::aarch64::aes_sha3::Aarch64AesSha3Ops;
 ))]
 use crate::{
     algorithm,
-    structs::{Width16, Width31, Width32, Width5, Width64, Width8},
+    structs::{Width16, Width32, Width64},
 };
 
 /// The directives that end a 32-bit arm kernel: the architecture and floating-point unit back to
@@ -156,13 +165,16 @@ macro_rules! aarch64_tier {
                 32 => {
                     algorithm::update_short::<_, Width32>(state as u32, bytes, params, &ops) as u64
                 }
+                #[cfg(feature = "narrow-widths")]
                 31 => {
                     algorithm::update_short::<_, Width31>(state as u32, bytes, params, &ops) as u64
                 }
                 16 => {
                     algorithm::update_short::<_, Width16>(state as u16, bytes, params, &ops) as u64
                 }
+                #[cfg(feature = "narrow-widths")]
                 8 => algorithm::update_short::<_, Width8>(state as u8, bytes, params, &ops) as u64,
+                #[cfg(feature = "narrow-widths")]
                 5 => algorithm::update_short::<_, Width5>(state as u8, bytes, params, &ops) as u64,
                 _ => panic!("Unsupported CRC width: {}", params.width),
             }
@@ -181,13 +193,16 @@ macro_rules! aarch64_tier {
                         64 => algorithm::update::<_, Width64>(state, bytes, params, &ops),
                         32 => algorithm::update::<_, Width32>(state as u32, bytes, params, &ops)
                             as u64,
+                        #[cfg(feature = "narrow-widths")]
                         31 => algorithm::update::<_, Width31>(state as u32, bytes, params, &ops)
                             as u64,
                         16 => algorithm::update::<_, Width16>(state as u16, bytes, params, &ops)
                             as u64,
+                        #[cfg(feature = "narrow-widths")]
                         8 => {
                             algorithm::update::<_, Width8>(state as u8, bytes, params, &ops) as u64
                         }
+                        #[cfg(feature = "narrow-widths")]
                         5 => {
                             algorithm::update::<_, Width5>(state as u8, bytes, params, &ops) as u64
                         }
@@ -229,6 +244,7 @@ macro_rules! x86_by_order {
                         params,
                         &ops,
                     ) as u64,
+                    #[cfg(feature = "narrow-widths")]
                     31 => algorithm::update_with::<_, Width31, $head>(
                         state as u32,
                         bytes,
@@ -241,10 +257,12 @@ macro_rules! x86_by_order {
                         params,
                         &ops,
                     ) as u64,
+                    #[cfg(feature = "narrow-widths")]
                     8 => {
                         algorithm::update_with::<_, Width8, $head>(state as u8, bytes, params, &ops)
                             as u64
                     }
+                    #[cfg(feature = "narrow-widths")]
                     5 => {
                         algorithm::update_with::<_, Width5, $head>(state as u8, bytes, params, &ops)
                             as u64
@@ -497,15 +515,18 @@ macro_rules! x86_tier {
                 32 => {
                     algorithm::update_short::<_, Width32>(state as u32, bytes, params, &ops) as u64
                 }
+                #[cfg(feature = "narrow-widths")]
                 31 => {
                     algorithm::update_short::<_, Width31>(state as u32, bytes, params, &ops) as u64
                 }
                 16 => {
                     algorithm::update_short::<_, Width16>(state as u16, bytes, params, &ops) as u64
                 }
+                #[cfg(feature = "narrow-widths")]
                 8 => {
                     algorithm::update_short::<_, Width8>(state as u8, bytes, params, &ops) as u64
                 }
+                #[cfg(feature = "narrow-widths")]
                 5 => {
                     algorithm::update_short::<_, Width5>(state as u8, bytes, params, &ops) as u64
                 }
@@ -1028,7 +1049,9 @@ mod tests {
     use super::*;
     use crate::crc32::consts::CRC32_BZIP2;
     use crate::crc64::consts::CRC64_NVME;
-    use crate::test::consts::{TEST_256_BYTES_STRING, TEST_ALL_CONFIGS, TEST_CHECK_STRING};
+    use crate::test::consts::{
+        tier_configs, TEST_256_BYTES_STRING, TEST_ALL_CONFIGS, TEST_CHECK_STRING,
+    };
     use crate::test::create_aligned_data;
     use crate::test::enums::AnyCrcTestConfig;
     use rand::{rng, RngExt};
@@ -1290,7 +1313,7 @@ mod tests {
         lengths.extend([511, 512, 513, 1023, 1024, 1025, 4095, 4096, 4097, 8192]);
         lengths.extend([LONG - 1, LONG, LONG + 1, LONG + 63, LONG + 129, LONG + 300]);
 
-        for config in TEST_ALL_CONFIGS {
+        for config in tier_configs() {
             let params = config.get_params();
             let init = config.get_init_algorithm();
             let carried = crate::arch::software::update(init, &data[8192..8192 + 7], params);
@@ -1557,7 +1580,7 @@ mod tests {
         let mut lengths: Vec<usize> = (0..=300).collect();
         lengths.extend([511, 512, 513, 1023, 1024, 1025, 4095, 4096]);
 
-        for config in TEST_ALL_CONFIGS {
+        for config in tier_configs() {
             let mut params = *config.get_params();
             let mut keys = *params.keys.fold_keys();
             keys[0] = 0;
@@ -1630,7 +1653,7 @@ mod tests {
         }
         lengths.extend([2048, 2049, 4095, 4096, 4097, 8192]);
 
-        for config in TEST_ALL_CONFIGS {
+        for config in tier_configs() {
             let params = config.get_params();
             let init = config.get_init_algorithm();
             let carried = crate::arch::software::update(init, &data[8192..8192 + 7], params);

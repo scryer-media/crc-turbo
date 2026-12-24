@@ -11,15 +11,18 @@ use crate::crc16::consts::{
     CRC16_RIELLO, CRC16_SPI_FUJITSU, CRC16_T10_DIF, CRC16_TELEDISK, CRC16_TMS37157, CRC16_UMTS,
     CRC16_USB, CRC16_XMODEM,
 };
+#[cfg(feature = "narrow-widths")]
 use crate::crc31::consts::CRC31_PHILIPS;
 use crate::crc32::consts::{
     CRC32_AIXM, CRC32_AUTOSAR, CRC32_BASE91_D, CRC32_BZIP2, CRC32_CD_ROM_EDC, CRC32_CKSUM,
     CRC32_ISCSI, CRC32_ISO_HDLC, CRC32_JAMCRC, CRC32_MEF, CRC32_MPEG_2, CRC32_XFER,
 };
+#[cfg(feature = "narrow-widths")]
 use crate::crc5::consts::{CRC5_EPC_C1G2, CRC5_G_704, CRC5_USB};
 use crate::crc64::consts::{
     CRC64_ECMA_182, CRC64_GO_ISO, CRC64_MS, CRC64_NVME, CRC64_REDIS, CRC64_WE, CRC64_XZ,
 };
+#[cfg(feature = "narrow-widths")]
 use crate::crc8::consts::{
     CRC8_AUTOSAR, CRC8_BLUETOOTH, CRC8_CDMA2000, CRC8_DARC, CRC8_DVB_S2, CRC8_GSM_A, CRC8_GSM_B,
     CRC8_HITAG, CRC8_I_432_1, CRC8_I_CODE, CRC8_LTE, CRC8_MAXIM_DOW, CRC8_MIFARE_MAD, CRC8_NRSC_5,
@@ -27,7 +30,10 @@ use crate::crc8::consts::{
 };
 use crate::test::enums::*;
 use crate::test::structs::*;
+#[cfg(feature = "narrow-widths")]
+use crate::CrcParams;
 use crc::Table;
+use std::sync::LazyLock;
 
 pub const TEST_CHECK_STRING: &[u8] = b"123456789";
 
@@ -175,75 +181,99 @@ pub(crate) const RUST_CRC16_USB: crc::Crc<u16, Table<16>> =
 pub(crate) const RUST_CRC16_XMODEM: crc::Crc<u16, Table<16>> =
     crc::Crc::<u16, Table<16>>::new(&crc::CRC_16_XMODEM);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC5_USB: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_5_USB);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC5_EPC_C1G2: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_5_EPC_C1G2);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC5_G_704: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_5_G_704);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC8_SMBUS: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_8_SMBUS);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC8_BLUETOOTH: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_8_BLUETOOTH);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC8_AUTOSAR: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_8_AUTOSAR);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC8_MAXIM_DOW: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_8_MAXIM_DOW);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC8_I_432_1: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_8_I_432_1);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC8_ROHC: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_8_ROHC);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC8_GSM_A: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_8_GSM_A);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC8_MIFARE_MAD: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_8_MIFARE_MAD);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC8_I_CODE: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_8_I_CODE);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC8_HITAG: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_8_HITAG);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC8_SAE_J1850: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_8_SAE_J1850);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC8_TECH_3250: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_8_TECH_3250);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC8_OPENSAFETY: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_8_OPENSAFETY);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC8_NRSC_5: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_8_NRSC_5);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC8_DARC: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_8_DARC);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC8_GSM_B: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_8_GSM_B);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC8_LTE: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_8_LTE);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC8_WCDMA: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_8_WCDMA);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC8_CDMA2000: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_8_CDMA2000);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC8_DVB_S2: crc::Crc<u8, Table<16>> =
     crc::Crc::<u8, Table<16>>::new(&crc::CRC_8_DVB_S2);
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const RUST_CRC31_PHILIPS: crc::Crc<u32, Table<16>> =
     crc::Crc::<u32, Table<16>>::new(&crc::CRC_31_PHILIPS);
 
@@ -458,121 +488,145 @@ pub(crate) const TEST_CRC16_XMODEM: Crc16TestConfig = Crc16TestConfig {
     reference_impl: &RUST_CRC16_XMODEM,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC5_USB: Crc8TestConfig = Crc8TestConfig {
     params: CRC5_USB,
     reference_impl: &RUST_CRC5_USB,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC5_EPC_C1G2: Crc8TestConfig = Crc8TestConfig {
     params: CRC5_EPC_C1G2,
     reference_impl: &RUST_CRC5_EPC_C1G2,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC5_G_704: Crc8TestConfig = Crc8TestConfig {
     params: CRC5_G_704,
     reference_impl: &RUST_CRC5_G_704,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC8_SMBUS: Crc8TestConfig = Crc8TestConfig {
     params: CRC8_SMBUS,
     reference_impl: &RUST_CRC8_SMBUS,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC8_I_432_1: Crc8TestConfig = Crc8TestConfig {
     params: CRC8_I_432_1,
     reference_impl: &RUST_CRC8_I_432_1,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC8_ROHC: Crc8TestConfig = Crc8TestConfig {
     params: CRC8_ROHC,
     reference_impl: &RUST_CRC8_ROHC,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC8_GSM_A: Crc8TestConfig = Crc8TestConfig {
     params: CRC8_GSM_A,
     reference_impl: &RUST_CRC8_GSM_A,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC8_MIFARE_MAD: Crc8TestConfig = Crc8TestConfig {
     params: CRC8_MIFARE_MAD,
     reference_impl: &RUST_CRC8_MIFARE_MAD,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC8_I_CODE: Crc8TestConfig = Crc8TestConfig {
     params: CRC8_I_CODE,
     reference_impl: &RUST_CRC8_I_CODE,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC8_HITAG: Crc8TestConfig = Crc8TestConfig {
     params: CRC8_HITAG,
     reference_impl: &RUST_CRC8_HITAG,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC8_SAE_J1850: Crc8TestConfig = Crc8TestConfig {
     params: CRC8_SAE_J1850,
     reference_impl: &RUST_CRC8_SAE_J1850,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC8_TECH_3250: Crc8TestConfig = Crc8TestConfig {
     params: CRC8_TECH_3250,
     reference_impl: &RUST_CRC8_TECH_3250,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC8_OPENSAFETY: Crc8TestConfig = Crc8TestConfig {
     params: CRC8_OPENSAFETY,
     reference_impl: &RUST_CRC8_OPENSAFETY,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC8_AUTOSAR: Crc8TestConfig = Crc8TestConfig {
     params: CRC8_AUTOSAR,
     reference_impl: &RUST_CRC8_AUTOSAR,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC8_MAXIM_DOW: Crc8TestConfig = Crc8TestConfig {
     params: CRC8_MAXIM_DOW,
     reference_impl: &RUST_CRC8_MAXIM_DOW,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC8_NRSC_5: Crc8TestConfig = Crc8TestConfig {
     params: CRC8_NRSC_5,
     reference_impl: &RUST_CRC8_NRSC_5,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC8_DARC: Crc8TestConfig = Crc8TestConfig {
     params: CRC8_DARC,
     reference_impl: &RUST_CRC8_DARC,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC8_GSM_B: Crc8TestConfig = Crc8TestConfig {
     params: CRC8_GSM_B,
     reference_impl: &RUST_CRC8_GSM_B,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC8_LTE: Crc8TestConfig = Crc8TestConfig {
     params: CRC8_LTE,
     reference_impl: &RUST_CRC8_LTE,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC8_WCDMA: Crc8TestConfig = Crc8TestConfig {
     params: CRC8_WCDMA,
     reference_impl: &RUST_CRC8_WCDMA,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC8_CDMA2000: Crc8TestConfig = Crc8TestConfig {
     params: CRC8_CDMA2000,
     reference_impl: &RUST_CRC8_CDMA2000,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC8_BLUETOOTH: Crc8TestConfig = Crc8TestConfig {
     params: CRC8_BLUETOOTH,
     reference_impl: &RUST_CRC8_BLUETOOTH,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC8_DVB_S2: Crc8TestConfig = Crc8TestConfig {
     params: CRC8_DVB_S2,
     reference_impl: &RUST_CRC8_DVB_S2,
 };
 
+#[cfg(feature = "narrow-widths")]
 pub(crate) const TEST_CRC31_PHILIPS: Crc32TestConfig = Crc32TestConfig {
     params: CRC31_PHILIPS,
     reference_impl: &RUST_CRC31_PHILIPS,
@@ -670,29 +724,53 @@ pub(crate) const TEST_ALL_CONFIGS: &[AnyCrcTestConfig] = &[
     AnyCrcTestConfig::CRC16(&TEST_CRC16_UMTS),
     AnyCrcTestConfig::CRC16(&TEST_CRC16_USB),
     AnyCrcTestConfig::CRC16(&TEST_CRC16_XMODEM),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC5_USB),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC5_EPC_C1G2),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC5_G_704),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC8_SMBUS),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC8_I_432_1),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC8_ROHC),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC8_GSM_A),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC8_MIFARE_MAD),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC8_I_CODE),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC8_HITAG),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC8_SAE_J1850),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC8_TECH_3250),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC8_OPENSAFETY),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC8_AUTOSAR),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC8_MAXIM_DOW),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC8_NRSC_5),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC8_DARC),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC8_GSM_B),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC8_LTE),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC8_WCDMA),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC8_CDMA2000),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC8_BLUETOOTH),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC8(&TEST_CRC8_DVB_S2),
+    #[cfg(feature = "narrow-widths")]
     AnyCrcTestConfig::CRC32(&TEST_CRC31_PHILIPS),
     AnyCrcTestConfig::CRC32(&TEST_CRC32_AIXM),
     AnyCrcTestConfig::CRC32(&TEST_CRC32_AUTOSAR),
@@ -714,3 +792,50 @@ pub(crate) const TEST_ALL_CONFIGS: &[AnyCrcTestConfig] = &[
     AnyCrcTestConfig::CRC64(&TEST_CRC64_WE),
     AnyCrcTestConfig::CRC64(&TEST_CRC64_XZ),
 ];
+
+#[cfg(feature = "narrow-widths")]
+/// CRC-31/PHILIPS's polynomial in the reflected bit order, which no catalogued CRC-31 uses and
+/// custom parameters accept. The init is not a bit palindrome, so it also checks that the state
+/// starts from the reflected init.
+const CRC_31_REFLECTED: crc::Algorithm<u32> = crc::Algorithm {
+    width: 31,
+    poly: crc::CRC_31_PHILIPS.poly,
+    init: 0x1234_5678,
+    refin: true,
+    refout: true,
+    xorout: 0x7fff_ffff,
+    check: 0,
+    residue: 0,
+};
+
+#[cfg(feature = "narrow-widths")]
+static RUST_CRC31_REFLECTED: crc::Crc<u32, Table<16>> =
+    crc::Crc::<u32, Table<16>>::new(&CRC_31_REFLECTED);
+
+#[cfg(feature = "narrow-widths")]
+static TEST_CRC31_REFLECTED: LazyLock<Crc32TestConfig> = LazyLock::new(|| Crc32TestConfig {
+    params: CrcParams::new(
+        "CRC-31/custom reflected",
+        CRC_31_REFLECTED.width,
+        CRC_31_REFLECTED.poly as u64,
+        CRC_31_REFLECTED.init as u64,
+        CRC_31_REFLECTED.refin,
+        CRC_31_REFLECTED.xorout as u64,
+        RUST_CRC31_REFLECTED.checksum(TEST_CHECK_STRING) as u64,
+    ),
+    reference_impl: &RUST_CRC31_REFLECTED,
+});
+
+/// What the tests that force a tier run: every built-in algorithm, then custom parameters for the
+/// one width and bit order no built-in algorithm has.
+pub(crate) fn tier_configs() -> impl Iterator<Item = &'static AnyCrcTestConfig> {
+    #[cfg(feature = "narrow-widths")]
+    static CUSTOM: [LazyLock<AnyCrcTestConfig>; 1] = [LazyLock::new(|| {
+        AnyCrcTestConfig::CRC32(&TEST_CRC31_REFLECTED)
+    })];
+    #[cfg(not(feature = "narrow-widths"))]
+    static CUSTOM: [LazyLock<AnyCrcTestConfig>; 0] = [];
+    TEST_ALL_CONFIGS
+        .iter()
+        .chain(CUSTOM.iter().map(|config| &**config))
+}

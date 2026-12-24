@@ -5,7 +5,7 @@
 //! - CRC-32/ISO-HDLC and CRC-32/ISCSI run the CRC32 instructions where the CPU has them: three
 //!   streams joined by a table shift without PMULL, PMULL lanes reduced by the CRC32
 //!   instructions with it ([`crc32`]).
-//! - Every other CRC-16, CRC-32 and CRC-64, and those two on a CPU with PMULL and no CRC32
+//! - Every other CRC of up to 32 bits and CRC-64, and those two on a CPU with PMULL and no CRC32
 //!   instructions, take the PMULL fold ([`fold`]) from its minimum length.
 //! - Everything else, buffers shorter than that minimum, and every CRC on a CPU with neither,
 //!   take the table path.

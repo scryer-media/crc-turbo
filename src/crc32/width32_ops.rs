@@ -1,13 +1,13 @@
 // Copyright 2025 Don MacAskill. Licensed under MIT or Apache-2.0.
 
-//! Shared operations for CRC widths that operate in 32-bit space (CRC-16, CRC-32).
+//! Shared operations for CRC widths that operate in 32-bit space (CRC-5, CRC-8, CRC-16, CRC-31
+//! and CRC-32).
 //!
-//! CRC-16 computation scales 16-bit values to 32-bit space, uses these operations,
-//! then scales results back to 16 bits. CRC-32 uses these operations directly.
+//! The narrower widths scale their values to 32-bit space, use these operations, then scale
+//! results back to their own width. CRC-32 uses these operations directly.
 //!
-//! This module eliminates code duplication between the CRC-16 and CRC-32 implementations,
-//! which share nearly identical SIMD operations for folding, Barrett reduction, and
-//! small input processing.
+//! This module eliminates code duplication between those implementations, which share nearly
+//! identical SIMD operations for folding, Barrett reduction, and small input processing.
 
 #![cfg(any(
     crc_turbo_arch = "x86",

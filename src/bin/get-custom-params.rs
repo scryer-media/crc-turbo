@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 #[derive(Debug)]
 struct Config {
-    width: Option<u32>,
+    width: Option<u8>,
     polynomial: Option<u64>,
     init: Option<u64>,
     reflected: Option<bool>,
@@ -76,7 +76,7 @@ fn parse_args(args: &[String]) -> Result<Config, String> {
                 }
                 config.width = Some(
                     args[i + 1]
-                        .parse::<u32>()
+                        .parse::<u8>()
                         .map_err(|_| format!("Invalid width value: {}", args[i + 1]))?,
                 );
                 i += 2;
@@ -133,7 +133,7 @@ fn print_usage() {
     println!();
     println!("Arguments:");
     println!("  -n <name>       Name of the CRC algorithm (e.g., CRC-32/ISCSI)");
-    println!("  -w <width>      CRC width (number of bits)");
+    println!("  -w <width>      CRC width in bits (5, 8, 16, 31, 32 or 64)");
     println!("  -p <polynomial> CRC polynomial (hex or decimal)");
     println!("  -i <init>       Initial value (hex or decimal)");
     println!("  -r <reflected>  Reflected input/output (true/false)");
@@ -171,7 +171,7 @@ fn main() -> ExitCode {
 
     let params = crc_turbo::CrcParams::new(
         static_name,
-        config.width.unwrap() as u8,
+        config.width.unwrap(),
         config.polynomial.unwrap(),
         config.init.unwrap(),
         config.reflected.unwrap(),
@@ -188,14 +188,7 @@ fn main() -> ExitCode {
             .replace("-", "_")
             .replace("/", "_")
     );
-    println!(
-        "    algorithm: CrcAlgorithm::{}Custom,",
-        if config.width.unwrap() == 32 {
-            "Crc32"
-        } else {
-            "Crc64"
-        }
-    );
+    println!("    algorithm: CrcAlgorithm::CrcCustom,");
     println!("    name: \"{static_name}\",",);
     println!("    width: {},", config.width.unwrap());
     println!("    poly: 0x{:x},", config.polynomial.unwrap());

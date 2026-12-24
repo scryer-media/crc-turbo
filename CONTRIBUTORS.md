@@ -23,7 +23,8 @@ author.
 - **netsbot**: `core::arch` in the AVX-512 tier, for `no_std` builds
   (crc-fast#42).
 - **MuntasirSZN**: the report of that `no_std` build failure (crc-fast#57).
-  Also CRC-5, CRC-8 and CRC-31 support, ported from the crc-fast-rust fork.
+- **MrCreosote**: the request for Base64 output in the `checksum` CLI
+  (crc-fast#45).
 - **onur-ozkan**: embedded `no_std` builds that do not force a panic
   handler on the consumer (crc-fast#49).
 - **MggMuggins**: `rand` 0.10 and `ffi` requiring `std`, from the Debian
@@ -51,6 +52,9 @@ author.
 ## This fork
 
 - NZB Man (maintainer)
+- **MuntasirSZN**: CRC-5, CRC-8 and CRC-31 support, brought over from their
+  own fork of crc-fast. Also the `checksum` CLI's
+  fixed-width hex and Base64 output.
 - **cemeyer**: the reports that CRC-32/ISCSI ran feature detection on every
   call (crc-turbo#3) and that its SSE kernel fell well short of
   fast-crc32's on Sierra Forest, with the measurements (crc-turbo#4); and

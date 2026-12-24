@@ -1,5 +1,5 @@
-//! The PMULL fold for every CRC-16, CRC-32 and CRC-64, reflected and forward, with the fold keys
-//! of the algorithm's `CrcParams`: eight 128-bit lanes folded 128 bytes at a time, folded into
+//! The PMULL fold for every CRC of up to 32 bits and CRC-64, reflected and forward, with the fold
+//! keys of the algorithm's `CrcParams`: eight 128-bit lanes folded 128 bytes at a time, folded into
 //! one with the keys for 112 down to 16 bytes, which then folds 16 bytes at a time, as
 //! `algorithm.rs` does.
 //!
@@ -16,6 +16,7 @@ use crate::CrcParams;
 /// The shortest buffer the fold takes for a CRC of `width` bits; shorter ones take the table
 /// path. On a Graviton3 in AArch32 state, by CPU time in ARM and Thumb code, the fold beat the
 /// table from 48 bytes for CRC-64 and from 96 for CRC-32 and CRC-16, whose tables are faster.
+/// CRC-5, CRC-8 and CRC-31 use the CRC-32 length: their tables have the same shape.
 pub(super) const fn min_len(width: u8) -> usize {
     if width == 64 {
         48
