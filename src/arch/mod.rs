@@ -114,6 +114,8 @@ pub(crate) mod clmul;
 pub(crate) mod linux;
 pub mod software;
 pub(crate) mod sparse;
+#[cfg(any(test, all(target_family = "wasm", target_feature = "simd128")))]
+pub(crate) mod wide;
 pub mod x86;
 pub mod x86_64;
 

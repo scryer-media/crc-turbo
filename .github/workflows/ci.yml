@@ -501,6 +501,18 @@ jobs:
           echo "CRC-64/NVME module: $size bytes"
           test "$size" -le 65536
           node check.mjs "$wasm"
+      - name: Module size, one algorithm, no LTO, simd128
+        if: matrix.target == 'wasm32-unknown-unknown'
+        working-directory: wasm-size
+        env:
+          RUSTFLAGS: -C target-feature=+simd128
+        run: |
+          cargo build --locked --release --target wasm32-unknown-unknown
+          wasm=target/wasm32-unknown-unknown/release/crc_turbo_wasm_size.wasm
+          size=$(stat -c %s "$wasm")
+          echo "CRC-64/NVME module with simd128: $size bytes"
+          test "$size" -le 65536
+          node check.mjs "$wasm"
 
   # The test suite compiled for WebAssembly and run there: WASI 0.1 and 0.2
   # under wasmtime, Emscripten under Node. WebAssembly has no CRC instructions,
@@ -598,6 +610,13 @@ jobs:
           fi
       - name: Test custom parameters without alloc
         run: cargo test --locked --target "$TARGET" --no-default-features --test no_alloc_tests
+      # The 128-bit reduction in front of the software path, which a build
+      # has only when it enables simd128. Emscripten sets its own RUSTFLAGS.
+      - name: Library tests with simd128
+        if: matrix.target != 'wasm32-unknown-emscripten'
+        env:
+          RUSTFLAGS: -C target-feature=+simd128
+        run: cargo test --locked --target "$TARGET" --lib --no-fail-fast
 
   # A short run of every target on both architectures with accelerated tiers.
   # A crash fails the lane; the input is kept as an artifact.

@@ -16,7 +16,8 @@
 //! lists here. WebAssembly bounds-checks every table load, so there the shifts win: at 64 KiB they
 //! run 1.2x to 4.3x the tables' speed in both V8 and wasmtime, by generator and bit order. On
 //! native CPUs the tables win, so only `target_family = "wasm"` dispatches here; the tests run the
-//! kernels on every target.
+//! kernels on every target. With `simd128`, long inputs go through `arch::wide` first, which
+//! scales the same offsets to whole bytes, and this module reduces what that leaves.
 
 #![cfg_attr(not(target_family = "wasm"), allow(dead_code))]
 
@@ -182,6 +183,16 @@ macro_rules! kernels {
                     }
                 )+
                 _ => None,
+            }
+        }
+
+        /// The offsets of a generator, for `arch::wide`, which scales them. A generator not in the
+        /// list fails the constant evaluation.
+        #[cfg(any(test, all(target_family = "wasm", target_feature = "simd128")))]
+        pub(crate) const fn offsets(width: u8, poly: u64) -> &'static [u32] {
+            match (width, poly) {
+                $(($width, $poly) => &[$($d),+],)+
+                _ => panic!("the generator has no sparse multiple"),
             }
         }
 
