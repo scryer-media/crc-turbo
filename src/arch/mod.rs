@@ -19,7 +19,7 @@ use crate::arch::aarch64::aes_sha3::Aarch64AesSha3Ops;
 ))]
 use crate::{
     algorithm,
-    structs::{Width16, Width32, Width64},
+    structs::{Width16, Width31, Width32, Width5, Width64, Width8},
 };
 
 /// The directives that end a 32-bit arm kernel: the architecture and floating-point unit back to
@@ -156,9 +156,14 @@ macro_rules! aarch64_tier {
                 32 => {
                     algorithm::update_short::<_, Width32>(state as u32, bytes, params, &ops) as u64
                 }
+                31 => {
+                    algorithm::update_short::<_, Width31>(state as u32, bytes, params, &ops) as u64
+                }
                 16 => {
                     algorithm::update_short::<_, Width16>(state as u16, bytes, params, &ops) as u64
                 }
+                8 => algorithm::update_short::<_, Width8>(state as u8, bytes, params, &ops) as u64,
+                5 => algorithm::update_short::<_, Width5>(state as u8, bytes, params, &ops) as u64,
                 _ => panic!("Unsupported CRC width: {}", params.width),
             }
         }
@@ -176,8 +181,16 @@ macro_rules! aarch64_tier {
                         64 => algorithm::update::<_, Width64>(state, bytes, params, &ops),
                         32 => algorithm::update::<_, Width32>(state as u32, bytes, params, &ops)
                             as u64,
+                        31 => algorithm::update::<_, Width31>(state as u32, bytes, params, &ops)
+                            as u64,
                         16 => algorithm::update::<_, Width16>(state as u16, bytes, params, &ops)
                             as u64,
+                        8 => {
+                            algorithm::update::<_, Width8>(state as u8, bytes, params, &ops) as u64
+                        }
+                        5 => {
+                            algorithm::update::<_, Width5>(state as u8, bytes, params, &ops) as u64
+                        }
                         _ => panic!("Unsupported CRC width: {}", params.width),
                     }
                 };
@@ -216,12 +229,26 @@ macro_rules! x86_by_order {
                         params,
                         &ops,
                     ) as u64,
+                    31 => algorithm::update_with::<_, Width31, $head>(
+                        state as u32,
+                        bytes,
+                        params,
+                        &ops,
+                    ) as u64,
                     16 => algorithm::update_with::<_, Width16, $head>(
                         state as u16,
                         bytes,
                         params,
                         &ops,
                     ) as u64,
+                    8 => {
+                        algorithm::update_with::<_, Width8, $head>(state as u8, bytes, params, &ops)
+                            as u64
+                    }
+                    5 => {
+                        algorithm::update_with::<_, Width5, $head>(state as u8, bytes, params, &ops)
+                            as u64
+                    }
                     _ => panic!("Unsupported CRC width: {}", params.width),
                 }
             };
@@ -380,7 +407,7 @@ const ECORE_FOLD_END: usize = 64 << 10;
 #[inline(never)]
 #[target_feature(enable = "avx2,vpclmulqdq,sse4.1,pclmulqdq")]
 unsafe fn fold_x86_64_avx2_ecore(state: u64, bytes: &[u8], params: &CrcParams) -> u64 {
-    if bytes.len() < ECORE_FOLD {
+    if matches!(params.width, 16 | 32 | 64) && bytes.len() < ECORE_FOLD {
         return crate::arch::x86::short_asm::short_sse(state, bytes, params);
     }
     if bytes.len() >= ECORE_FOLD_END {
@@ -455,7 +482,10 @@ macro_rules! x86_tier {
         #[target_feature(enable = $short_features)]
         unsafe fn $update(state: u64, bytes: &[u8], params: &CrcParams, ops: $ops) -> u64 {
             $(
-                if bytes.len() >= 16 && bytes.len() < $short_end {
+                if matches!(params.width, 16 | 32 | 64)
+                    && bytes.len() >= 16
+                    && bytes.len() < $short_end
+                {
                     return $short(state, bytes, params);
                 }
             )?
@@ -467,8 +497,17 @@ macro_rules! x86_tier {
                 32 => {
                     algorithm::update_short::<_, Width32>(state as u32, bytes, params, &ops) as u64
                 }
+                31 => {
+                    algorithm::update_short::<_, Width31>(state as u32, bytes, params, &ops) as u64
+                }
                 16 => {
                     algorithm::update_short::<_, Width16>(state as u16, bytes, params, &ops) as u64
+                }
+                8 => {
+                    algorithm::update_short::<_, Width8>(state as u8, bytes, params, &ops) as u64
+                }
+                5 => {
+                    algorithm::update_short::<_, Width5>(state as u8, bytes, params, &ops) as u64
                 }
                 _ => panic!("Unsupported CRC width: {}", params.width),
             }

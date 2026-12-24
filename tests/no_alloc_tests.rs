@@ -7,9 +7,22 @@
 
 use crc_turbo::{checksum_with_params, CrcParams, Digest};
 
-/// (width, poly, init, reflected, xorout, check): CRC-16/IBM-SDLC, CRC-16/UMTS,
-/// CRC-16/RIELLO, CRC-32/ISO-HDLC, CRC-32/BZIP2, CRC-64/XZ and CRC-64/ECMA-182.
-const CASES: [(u8, u64, u64, bool, u64, u64); 7] = [
+/// (width, poly, init, reflected, xorout, check): CRC-5/USB, CRC-5/G-704, CRC-8/SMBUS,
+/// CRC-8/ROHC, CRC-31/PHILIPS, CRC-16/IBM-SDLC, CRC-16/UMTS, CRC-16/RIELLO,
+/// CRC-32/ISO-HDLC, CRC-32/BZIP2, CRC-64/XZ and CRC-64/ECMA-182.
+const CASES: [(u8, u64, u64, bool, u64, u64); 12] = [
+    (5, 0x05, 0x1f, true, 0x1f, 0x19),
+    (5, 0x15, 0x00, true, 0x00, 0x07),
+    (8, 0x07, 0x00, false, 0x00, 0xf4),
+    (8, 0x07, 0xff, true, 0x00, 0xd0),
+    (
+        31,
+        0x04c1_1db7,
+        0x7fff_ffff,
+        false,
+        0x7fff_ffff,
+        0x0ce9_e46c,
+    ),
     (16, 0x1021, 0xffff, true, 0xffff, 0x906e),
     (16, 0x8005, 0x0000, false, 0x0000, 0xfee8),
     (16, 0x1021, 0xb2aa, true, 0x0000, 0x63d0),

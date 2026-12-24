@@ -275,6 +275,11 @@ mod tests {
     fn test_offsets_are_generated() {
         for config in TEST_ALL_CONFIGS {
             let (width, poly) = (config.get_width(), config.get_poly());
+            // The sparse kernels cover the 16/32/64-bit widths in GENERATORS.
+            if !matches!(width, 16 | 32 | 64) {
+                assert!(kernel(width, poly, config.get_refin()).is_none());
+                continue;
+            }
             let generated = crate::generate::sparse_multiple(width, poly);
             let here = kernel(width, poly, config.get_refin()).map(|k| k.offsets.to_vec());
             assert_eq!(here, generated, "{}", config.get_name());

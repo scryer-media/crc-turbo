@@ -23,6 +23,7 @@ author.
 - **netsbot**: `core::arch` in the AVX-512 tier, for `no_std` builds
   (crc-fast#42).
 - **MuntasirSZN**: the report of that `no_std` build failure (crc-fast#57).
+  Also CRC-5, CRC-8 and CRC-31 support, ported from the crc-fast-rust fork.
 - **onur-ozkan**: embedded `no_std` builds that do not force a panic
   handler on the consumer (crc-fast#49).
 - **MggMuggins**: `rand` 0.10 and `ffi` requiring `std`, from the Debian
