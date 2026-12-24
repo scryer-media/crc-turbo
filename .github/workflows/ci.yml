@@ -602,7 +602,9 @@ jobs:
         run: cargo test --locked --target "$TARGET" --no-default-features --test no_alloc_tests
       - name: Test with simd128
         if: matrix.target != 'wasm32-unknown-emscripten'
-        run: RUSTFLAGS="-C target-feature=+simd128" cargo test --locked --target "$TARGET" --lib --no-fail-fast
+        run: |
+          RUSTFLAGS="-C target-feature=+simd128" cargo test --locked --target "$TARGET" --lib --no-fail-fast
+          RUSTFLAGS="-C target-feature=+simd128,+relaxed-simd" cargo test --locked --target "$TARGET" --lib --no-fail-fast
 
   # A short run of every target on both architectures with accelerated tiers.
   # A crash fails the lane; the input is kept as an artifact.

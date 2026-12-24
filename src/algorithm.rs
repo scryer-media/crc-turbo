@@ -16,8 +16,7 @@
 #![cfg(any(
     crc_turbo_arch = "x86",
     crc_turbo_arch = "x86_64",
-    crc_turbo_arch = "aarch64",
-    all(target_arch = "wasm32", target_feature = "simd128")
+    crc_turbo_arch = "aarch64"
 ))]
 
 use crate::consts::CRC_CHUNK_SIZE;
@@ -179,7 +178,6 @@ where
 /// # Safety
 ///
 /// `bytes` must be shorter than 128 bytes.
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 #[cfg_attr(not(debug_assertions), inline(always))]
 #[cfg_attr(debug_assertions, inline(never))]
 pub(crate) unsafe fn update_short<T: ArchOps, W: EnhancedCrcWidth>(

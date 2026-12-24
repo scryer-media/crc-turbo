@@ -154,7 +154,7 @@ is chosen once, when the first CRC is computed. What differs is how the CPU's fe
 | `aarch64` elsewhere | the features the build enables (the macOS target enables AES, CRC and SHA3 by default), or `assume_cpu_features` |
 | 32-bit ARM Linux and Android, little-endian | the CPU, read at run time from `/proc/self/auxv` |
 | 32-bit ARMv7-A, ARMv7-R and ARMv8-R elsewhere, little-endian | `assume_cpu_features` |
-| Cortex-M, big-endian 32-bit ARM, RISC-V, WebAssembly | the table-driven software path, as with `std` |
+| Cortex-M, big-endian 32-bit ARM, RISC-V, WebAssembly | the table-driven software path (WebAssembly uses `simd128` when the build enables it), as with `std` |
 | Soft-float `x86_64`, `x86` and `aarch64`: `x86_64-unknown-none`, the `x86_64` and `i686` UEFI targets, `aarch64-unknown-none-softfloat` | the table-driven software path |
 
 Code for a soft-float target may not use the vector registers, which the SIMD kernels need, so the
@@ -273,11 +273,31 @@ its own; `wasm-pack` does not package `crc-turbo` directly.
 
 WebAssembly has no CRC instructions, so builds use the table-driven software path unless the
 `simd128` target feature is enabled. With `simd128` (for example
-`RUSTFLAGS="-C target-feature=+simd128"`), wasm32 selects the manual-SIMD backend built on the
-stable `simd128` intrinsics; the crate reports `wasm32-simd128-swizzle` from
-`get_calculator_target`. CI builds the library for `wasm32-unknown-unknown`, `wasm32-wasip1` and
-`wasm32-wasip2`, and runs the test suite on `wasm32-wasip1` and `wasm32-wasip2` under wasmtime and
-on `wasm32-unknown-emscripten` under Node. The tests that spawn threads are skipped there.
+`RUSTFLAGS="-C target-feature=+simd128"`), wasm32 selects a manual-SIMD backend that folds
+64-byte blocks through 16-entry nibble tables with `i8x16.swizzle`. It covers widths 5, 8, 16,
+31 and 32; CRC-64 and short inputs (below 256 bytes for widths 5, 8 and 31, 512 bytes for widths
+16 and 32) stay on the software tables. A build that also enables `relaxed-simd`
+(`RUSTFLAGS="-C target-feature=+simd128,+relaxed-simd"`) uses `i8x16.relaxed_swizzle`, which is
+about 15-30% faster on engines that otherwise add a range fix-up to `i8x16.swizzle`; without
+`relaxed-simd`, the IEEE CRC-32 family (`poly` `0x04C11DB7`) stays on the software sparse kernel,
+which is faster there. The crate reports `wasm32-simd128-swizzle` from `get_calculator_target`.
+CI builds the library for `wasm32-unknown-unknown`, `wasm32-wasip1` and `wasm32-wasip2`, and runs
+the test suite on `wasm32-wasip1` and `wasm32-wasip2` under wasmtime and on
+`wasm32-unknown-emscripten` under Node. The tests that spawn threads are skipped there.
+
+SIMD128 has no carry-less multiply, so swizzle folding is bound by the table lookups and cannot
+approach the native PCLMULQDQ/PMULL throughput above. Measured on an Intel i5-12400F under
+wasmtime 52.0.0 (`wasm32-wasip1`, release, 1 MiB inputs, GiB/s; engines vary):
+
+| Algorithm       | software | `simd128` | `simd128,relaxed-simd` |
+|:----------------|---------:|----------:|-----------------------:|
+| CRC-32/ISO-HDLC |     5.79 |      5.90 |                   7.38 |
+| CRC-32/ISCSI    |     4.77 |      5.71 |                   7.36 |
+| CRC-16/ARC      |     5.02 |      9.30 |                  11.45 |
+| CRC-8/SMBUS     |     2.62 |     13.58 |                  15.69 |
+| CRC-31/PHILIPS  |     2.63 |      5.71 |                   7.42 |
+| CRC-5/USB       |     2.64 |     13.61 |                  15.68 |
+| CRC-64/NVME     |     2.21 |      2.21 |                   2.21 |
 
 ## Usage
 
@@ -699,7 +719,8 @@ performance improvement or necessary feature requires it.
 
 Modern systems can exceed 100 GiB/s for calculating `CRC-32/ISCSI`, and nearly 90 GiB/s for `CRC-32/ISO-HDLC`,
 `CRC-64/NVME`, and all other reflected variants. (Forward variants are slower, due to the extra shuffle-masking, but
-are still extremely fast in this library).
+are still extremely fast in this library). These are native numbers: WebAssembly has no carry-less multiply and
+peaks in the single digits to mid-teens GiB/s (see [Building for `WASM`](#building-for-wasm)).
 
 This is a summary of the performance for the most important and popular CRC checksums.
 

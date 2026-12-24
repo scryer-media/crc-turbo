@@ -179,8 +179,7 @@ impl Display for CrcAlgorithm {
 #[cfg(any(
     crc_turbo_arch = "x86",
     crc_turbo_arch = "x86_64",
-    crc_turbo_arch = "aarch64",
-    all(target_arch = "wasm32", target_feature = "simd128")
+    crc_turbo_arch = "aarch64"
 ))]
 #[derive(Debug, Copy, Clone)]
 pub(crate) enum Reflector<T> {
@@ -191,8 +190,7 @@ pub(crate) enum Reflector<T> {
 #[cfg(any(
     crc_turbo_arch = "x86",
     crc_turbo_arch = "x86_64",
-    crc_turbo_arch = "aarch64",
-    all(target_arch = "wasm32", target_feature = "simd128")
+    crc_turbo_arch = "aarch64"
 ))]
 /// Different processing strategies based on data length
 pub(crate) enum DataChunkProcessor {
@@ -205,8 +203,7 @@ pub(crate) enum DataChunkProcessor {
 #[cfg(any(
     crc_turbo_arch = "x86",
     crc_turbo_arch = "x86_64",
-    crc_turbo_arch = "aarch64",
-    all(target_arch = "wasm32", target_feature = "simd128")
+    crc_turbo_arch = "aarch64"
 ))]
 impl DataChunkProcessor {
     /// Select the appropriate processor based on data length.

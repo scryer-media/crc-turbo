@@ -446,10 +446,13 @@ impl CrcKeysStorage {
         allow(dead_code)
     )]
     #[inline(always)]
-    pub(crate) fn fold_keys(&self) -> &[u64; 23] {
+    pub(crate) const fn fold_keys(&self) -> &[u64; 23] {
         match self {
             CrcKeysStorage::KeysFold256(keys) => keys,
-            CrcKeysStorage::KeysFutureTest(keys) => keys.first_chunk().unwrap_or(&[0; 23]),
+            CrcKeysStorage::KeysFutureTest(keys) => match keys.first_chunk() {
+                Some(chunk) => chunk,
+                None => &[0; 23],
+            },
         }
     }
 
@@ -551,7 +554,7 @@ macro_rules! calculator {
             crc_turbo_arch = "x86_64",
             crc_turbo_arch = "aarch64",
             crc_turbo_arm_kernels,
-    all(target_arch = "wasm32", target_feature = "simd128")
+            all(target_arch = "wasm32", target_feature = "simd128")
         ))]
         let calculator = Calculator::calculate as CalculatorFn;
         #[cfg(not(any(
@@ -559,7 +562,7 @@ macro_rules! calculator {
             crc_turbo_arch = "x86_64",
             crc_turbo_arch = "aarch64",
             crc_turbo_arm_kernels,
-    all(target_arch = "wasm32", target_feature = "simd128")
+            all(target_arch = "wasm32", target_feature = "simd128")
         )))]
         let calculator = crate::arch::software::calc::$alg as CalculatorFn;
         calculator
@@ -597,7 +600,7 @@ macro_rules! calculate {
             crc_turbo_arch = "x86_64",
             crc_turbo_arch = "aarch64",
             crc_turbo_arm_kernels,
-    all(target_arch = "wasm32", target_feature = "simd128")
+            all(target_arch = "wasm32", target_feature = "simd128")
         ))]
         let crc = Calculator::calculate($state, $data, $params);
         #[cfg(not(any(
@@ -605,7 +608,7 @@ macro_rules! calculate {
             crc_turbo_arch = "x86_64",
             crc_turbo_arch = "aarch64",
             crc_turbo_arm_kernels,
-    all(target_arch = "wasm32", target_feature = "simd128")
+            all(target_arch = "wasm32", target_feature = "simd128")
         )))]
         let crc = crate::arch::software::calc::$alg($state, $data, $params);
         crc

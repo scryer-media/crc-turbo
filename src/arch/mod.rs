@@ -15,8 +15,7 @@ use crate::arch::aarch64::aes_sha3::Aarch64AesSha3Ops;
 #[cfg(any(
     crc_turbo_arch = "x86",
     crc_turbo_arch = "x86_64",
-    crc_turbo_arch = "aarch64",
-    all(target_arch = "wasm32", target_feature = "simd128")
+    crc_turbo_arch = "aarch64"
 ))]
 use crate::{
     algorithm,
@@ -115,7 +114,7 @@ pub(crate) mod clmul;
 pub(crate) mod linux;
 pub mod software;
 pub(crate) mod sparse;
-#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+#[cfg(target_arch = "wasm32")]
 pub mod wasm32;
 pub mod x86;
 pub mod x86_64;
@@ -1015,7 +1014,7 @@ pub(crate) unsafe fn update(state: u64, bytes: &[u8], params: &CrcParams) -> u64
 
 /// Main entry point for wasm32.
 ///
-/// Branches on compile-time `simd128` enablement: the manual-SIMD backend
+/// Branches on compile-time `simd128` enablement: the swizzle-table backend
 /// when available, the scalar tables otherwise.
 ///
 /// # Safety
@@ -1025,36 +1024,11 @@ pub(crate) unsafe fn update(state: u64, bytes: &[u8], params: &CrcParams) -> u64
 pub(crate) unsafe fn update(state: u64, bytes: &[u8], params: &CrcParams) -> u64 {
     #[cfg(target_feature = "simd128")]
     {
-        update_wasm32_simd128(
-            state,
-            bytes,
-            params,
-            crate::arch::wasm32::simd128::WasmSimd128Ops,
-        )
+        crate::arch::wasm32::simd128::update(state, bytes, params)
     }
     #[cfg(not(target_feature = "simd128"))]
     {
         crate::arch::software::update(state, bytes, params)
-    }
-}
-
-#[inline]
-#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
-#[target_feature(enable = "simd128")]
-unsafe fn update_wasm32_simd128(
-    state: u64,
-    bytes: &[u8],
-    params: &CrcParams,
-    ops: crate::arch::wasm32::simd128::WasmSimd128Ops,
-) -> u64 {
-    match params.width {
-        64 => algorithm::update_with::<_, Width64, false>(state, bytes, params, &ops),
-        32 => algorithm::update_with::<_, Width32, false>(state as u32, bytes, params, &ops) as u64,
-        31 => algorithm::update_with::<_, Width31, false>(state as u32, bytes, params, &ops) as u64,
-        16 => algorithm::update_with::<_, Width16, false>(state as u16, bytes, params, &ops) as u64,
-        8 => algorithm::update_with::<_, Width8, false>(state as u8, bytes, params, &ops) as u64,
-        5 => algorithm::update_with::<_, Width5, false>(state as u8, bytes, params, &ops) as u64,
-        _ => panic!("Unsupported CRC width: {}", params.width),
     }
 }
 
@@ -1750,14 +1724,8 @@ mod tests {
                     let input = &data[offset..offset + len];
                     for state in [init, carried] {
                         let expected = crate::arch::software::update(state, input, params);
-                        let simd = unsafe {
-                            update_wasm32_simd128(
-                                state,
-                                input,
-                                params,
-                                crate::arch::wasm32::simd128::WasmSimd128Ops,
-                            )
-                        };
+                        let simd =
+                            unsafe { crate::arch::wasm32::simd128::update(state, input, params) };
                         assert_eq!(
                             simd,
                             expected,

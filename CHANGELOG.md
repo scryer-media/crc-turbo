@@ -117,12 +117,16 @@ own changelog up to the fork point continues below, unchanged.
   (all but CRC-32/XFER and six of the seven CRC-64 generators) skips the
   tables for most of a long input, so 43 of the 50 built-in algorithms are
   faster there, up to 4.3x for CRC-16/DNP at 64 KiB. See 1.11.1.
-- A manual `simd128` backend for wasm32 runs the same width-generic folding
-  path over `v128` intrinsics and a scalar carryless-multiply core when the
-  target feature `simd128` is enabled; builds without it keep the software
-  path. It covers all supported widths including CRC-5, CRC-8 and CRC-31.
-  `get_calculator_target` reports `wasm32-simd128-swizzle` and `arch-check`
-  reports `SIMD128`. From the crc-fast-rust fork. See 1.14.0.
+- A manual `simd128` backend for wasm32 folds 64-byte blocks through swizzle
+  nibble tables when the target feature `simd128` is enabled; builds without
+  it keep the software path. It covers widths 5, 8, 16, 31 and 32 (up to
+  ~6x over the software tables on long inputs under wasmtime), leaving CRC-64
+  and short inputs on the software path. `relaxed-simd` removes the engine's
+  swizzle range fix-up (~15-30% faster); plain `simd128` keeps the IEEE
+  `0x04C11DB7` CRC-32 family on the software sparse kernel. WebAssembly has
+  no carry-less multiply, so it does not approach native PCLMULQDQ/PMULL
+  throughput. `get_calculator_target` reports `wasm32-simd128-swizzle` and
+  `arch-check` reports `SIMD128`. From the crc-fast-rust fork. See 1.14.0.
 
 ### x86 and aarch64
 
@@ -558,13 +562,14 @@ unchanged, except that the AVX-512 tiers now require AVX512F to be reported.
 - Ported from the crc-fast-rust fork's CRC-5/8/31 work, credited in
   CONTRIBUTORS.md.
 - A `wasm32` SIMD128 backend, enabled when `simd128` is in the target
-  features (`RUSTFLAGS="-C target-feature=+simd128"`). It implements the
-  architecture operations over stable `simd128` intrinsics with a scalar
-  carryless-multiply core for every supported width (5, 8, 16, 31, 32 and
-  64), and a forced-tier test checks it against `arch::software::update`
-  for every `TEST_ALL_CONFIGS` entry on wasm. Builds without `simd128` keep
-  the software path. `get_calculator_target` reports
-  `wasm32-simd128-swizzle`, and `arch-check` reports `SIMD128`.
+  features (`RUSTFLAGS="-C target-feature=+simd128"`). It folds 64-byte
+  blocks through `i8x16.swizzle` nibble tables for widths 5, 8, 16, 31 and
+  32, keeping CRC-64 and short inputs on the software tables; an optional
+  `relaxed-simd` build avoids the swizzle range fix-up. A forced-tier test
+  checks it against `arch::software::update` for every `TEST_ALL_CONFIGS`
+  entry on wasm. Builds without `simd128` keep the software path.
+  `get_calculator_target` reports `wasm32-simd128-swizzle`, and `arch-check`
+  reports `SIMD128`.
 - Ported from the wasm SIMD work in the crc-fast-rust fork, credited in
   CONTRIBUTORS.md.
 - `assume_cpu_features` and `CpuFeatures`, for callers that know what their
