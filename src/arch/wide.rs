@@ -25,8 +25,8 @@
 //!
 //! Most offsets are those of [`crate::arch::sparse`]. A generator that module does not reduce has
 //! its multiple in the table at the end of this file: the CRC-5, CRC-8 and CRC-31 generators, whose
-//! multiples [`crate::generate::sparse_multiple`] finds, and the CRC-64/NVME generator, which has
-//! none that short and takes one of eight terms and degree 1852 from
+//! multiples [`crate::generate::sparse_multiple`] finds, and the four CRC-64 generators that have
+//! none that short, which take one of eight terms and a degree of 1403 to 2877 from
 //! [`crate::generate::sparse_multiple_wide`]. A far distance costs a vector no more than a near
 //! one, so a multiple of high degree only raises the shortest input worth reducing.
 //!
@@ -580,6 +580,15 @@ tiers! {
     32, 0xa833982b => crc32_a833982b { sparse: [(2, 2048)] }
     32, 0xf4acfb13 => crc32_f4acfb13 { sparse: [(2, 2048), (4, 16384)] }
     64, 0x000000000000001b => crc64_1b { sparse: [(2, 2048), (4, 65536)] }
+    64, 0x259c84cba6426349 => crc64_259c84cba6426349 {
+        [163, 621, 707, 861, 1020, 1059, 1423]: [(1, 3072), (2, 65536)]
+    }
+    64, 0x42f0e1eba9ea3693 => crc64_42f0e1eba9ea3693 {
+        [117, 152, 241, 395, 894, 1250, 1403]: [(1, 3072), (2, 65536)]
+    }
+    64, 0xad93d23594c935a9 => crc64_ad93d23594c935a9 {
+        [305, 375, 531, 1763, 2002, 2818, 2877]: [(1, 4096), (2, 65536)]
+    }
     64, 0xad93d23594c93659 => crc64_ad93d23594c93659 {
         [231, 957, 1004, 1251, 1458, 1648, 1852]: [(1, 3072), (2, 65536)]
     }
@@ -791,7 +800,7 @@ mod tests {
         }
     }
 
-    /// Every generator `sparse` lists is in the table, the tiers of each are in order, each is
+    /// Every generator `sparse` lists and every algorithm of the catalogue is in the table, the tiers of each are in order, each is
     /// selected from its own shortest input, and the constants derived from the table cover them.
     #[test]
     fn test_tiers_are_consistent() {
@@ -799,6 +808,14 @@ mod tests {
             assert!(
                 lists(width, poly).is_some(),
                 "{width} {poly:#x} has no tier"
+            );
+        }
+        for config in TEST_ALL_CONFIGS {
+            let params = config.get_params();
+            assert!(
+                lists(params.width, params.poly).is_some(),
+                "{} has no tier",
+                config.get_name()
             );
         }
         let mut min = usize::MAX;
@@ -857,16 +874,25 @@ mod tests {
         }
     }
 
-    /// The multiple of the CRC-64/NVME generator is the lowest-degree one the four-list search
-    /// finds. Slow unless optimized: `cargo test --release --lib -- --ignored wide_search`.
+    /// The multiples of the CRC-64 generators are the lowest-degree ones the four-list search
+    /// finds within a bound and a number of rounds. Slow unless optimized:
+    /// `cargo test --release --lib -- --ignored wide_search`.
     #[test]
     #[ignore = "slow without optimizations"]
-    fn test_wide_search_finds_the_nvme_multiple() {
-        let poly = 0xad93d23594c93659;
-        let lists = lists(64, poly).expect("CRC-64/NVME is in the table");
-        assert_eq!(
-            crate::generate::sparse_multiple_wide(64, poly, 2600, 21, 12).as_deref(),
-            Some(lists[0].offsets)
-        );
+    fn test_wide_search_finds_the_crc64_multiples() {
+        // the generator, the bound on the degree, the low bits joined on, the rounds
+        for (poly, below, low_bits, rounds) in [
+            (0x259c84cba6426349, 2600, 21, 48),
+            (0x42f0e1eba9ea3693, 2600, 21, 12),
+            (0xad93d23594c935a9, 3400, 22, 40),
+            (0xad93d23594c93659, 2600, 21, 12),
+        ] {
+            let lists = lists(64, poly).expect("the generator is in the table");
+            assert_eq!(
+                crate::generate::sparse_multiple_wide(64, poly, below, low_bits, rounds).as_deref(),
+                Some(lists[0].offsets),
+                "{poly:#x}"
+            );
+        }
     }
 }

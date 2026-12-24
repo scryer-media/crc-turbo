@@ -855,9 +855,8 @@ pub(crate) fn is_sparse_multiple(width: u8, poly: u64, offsets: &[u32]) -> bool 
 /// whose sums agree in the low `low_bits` bits on a value are joined, and two joins that agree
 /// in the rest are a set. Each round takes another value from a fixed sequence, and the result is
 /// the lowest-degree multiple of all rounds whose offsets are all at least 64, then the smallest
-/// offsets. Not exhaustive: more rounds or a higher bound can find a lower degree. Half a minute
-/// for the CRC-64/NVME generator when optimized and far longer when not, so only an ignored test
-/// runs it.
+/// offsets. Not exhaustive: more rounds or a higher bound can find a lower degree. Minutes for the
+/// CRC-64 generators when optimized and far longer when not, so only an ignored test runs it.
 #[cfg(test)]
 pub(crate) fn sparse_multiple_wide(
     width: u8,

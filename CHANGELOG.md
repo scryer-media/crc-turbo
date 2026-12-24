@@ -118,8 +118,8 @@ own changelog up to the fork point continues below, unchanged.
   tables for most of a long input, so 43 of the 50 built-in algorithms are
   faster there, up to 4.3x for CRC-16/DNP at 64 KiB. See 1.11.1.
 - A WebAssembly build with `simd128` enabled reduces long inputs by sparse
-  multiples in 16-byte vectors first, for those generators, the CRC-5, CRC-8
-  and CRC-31 ones and CRC-64/NVME. See 1.14.0.
+  multiples in 16-byte vectors first, for every built-in algorithm. See
+  1.14.0.
 
 ### x86 and aarch64
 
@@ -577,22 +577,24 @@ unchanged, except that the AVX-512 tiers now require AVX512F to be reported.
   (`-C target-feature=+simd128`). Raising a sparse multiple of the generator
   to a power of two scales its offsets to whole bytes, so each 16-byte vector
   is XORed onto later ones with no shifts, the same way in both bit orders.
-  It covers 68 of the built-in algorithms, and custom parameters with one of
+  It covers every built-in algorithm, and custom parameters with one of
   their generators:
-  - the 43 whose generator has a sparse multiple for the reduction in 64-bit
-    words, from 2 KiB (8 KiB for the four CRC-16 generators whose multiple
-    has one offset);
+  - the 44 whose generator has a sparse multiple of at most five offsets and
+    degree 320, from 2 KiB (8 KiB for the four CRC-16 generators whose
+    multiple has one offset);
   - the CRC-5, CRC-8 and CRC-31 algorithms, from 512 bytes (CRC-31 from
     1 KiB);
-  - CRC-64/NVME, from 3 KiB, by a multiple of eight terms and degree 1852.
+  - the other six CRC-64 algorithms, from 3 KiB (CRC-64/REDIS from 4 KiB),
+    by multiples of eight terms and a degree of 1403 to 2877.
 
   What a reduction leaves goes to one at a smaller scale when that takes it,
   then to the path a build without `simd128` uses, and that build is
   unchanged. Under wasmtime on Apple silicon, 1 MiB inputs ran at these
   multiples of the speed of a build without `simd128`: CRC-32/ISO-HDLC 2.9x,
-  CRC-32/ISCSI 3.6x, CRC-16/ARC 4.2x, CRC-64/GO-ISO 4.2x, CRC-64/NVME 6.0x,
-  CRC-31/PHILIPS 6.5x, CRC-8/SMBUS 16x and CRC-5/USB 21x. The module for
-  CRC-64/NVME alone is 41 KB with `simd128` and 39 KB without.
+  CRC-32/ISCSI 3.6x, CRC-16/ARC 4.2x, CRC-64/GO-ISO 4.2x, CRC-64/XZ 5.9x,
+  CRC-64/NVME 6.0x, CRC-31/PHILIPS 6.5x, CRC-8/SMBUS 16x and CRC-5/USB 21x.
+  The module for CRC-64/NVME alone is 41 KB with `simd128` and 39 KB
+  without.
 
 ### Changed with and without `std`
 
