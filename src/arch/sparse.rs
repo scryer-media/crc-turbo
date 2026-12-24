@@ -16,7 +16,8 @@
 //! lists here. WebAssembly bounds-checks every table load, so there the shifts win: at 64 KiB they
 //! run 1.2x to 4.3x the tables' speed in both V8 and wasmtime, by generator and bit order. On
 //! native CPUs the tables win, so only `target_family = "wasm"` dispatches here; the tests run the
-//! kernels on every target.
+//! kernels on every target. With `simd128`, long inputs go through `arch::wide` first, which
+//! scales the same offsets to whole bytes, and this module reduces what that leaves.
 
 #![cfg_attr(not(target_family = "wasm"), allow(dead_code))]
 
@@ -185,6 +186,16 @@ macro_rules! kernels {
             }
         }
 
+        /// The offsets of a generator, for `arch::wide`, which scales them. A generator not in the
+        /// list fails the constant evaluation.
+        #[cfg(any(test, all(target_family = "wasm", target_feature = "simd128")))]
+        pub(crate) const fn offsets(width: u8, poly: u64) -> &'static [u32] {
+            match (width, poly) {
+                $(($width, $poly) => &[$($d),+],)+
+                _ => panic!("the generator has no sparse multiple"),
+            }
+        }
+
         /// The shortest input any kernel reduces, checked before looking a kernel up.
         pub(crate) const MIN_LEN: usize = {
             let mut min = usize::MAX;
@@ -264,6 +275,11 @@ mod tests {
     fn test_offsets_are_generated() {
         for config in TEST_ALL_CONFIGS {
             let (width, poly) = (config.get_width(), config.get_poly());
+            // The sparse kernels cover the 16/32/64-bit widths in GENERATORS.
+            if !matches!(width, 16 | 32 | 64) {
+                assert!(kernel(width, poly, config.get_refin()).is_none());
+                continue;
+            }
             let generated = crate::generate::sparse_multiple(width, poly);
             let here = kernel(width, poly, config.get_refin()).map(|k| k.offsets.to_vec());
             assert_eq!(here, generated, "{}", config.get_name());

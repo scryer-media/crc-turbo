@@ -244,7 +244,10 @@ const CRC64_EXPONENTS: [u64; 23] = [
 pub fn keys(width: u8, poly: u64, reflected: bool) -> [u64; 23] {
     let mut keys: [u64; 23] = [0; 23];
 
-    let exponents = if 16 == width {
+    let exponents = if 5 == width || 8 == width || 31 == width {
+        // Scaled to 32-bit space, same as CRC-32
+        CRC32_EXPONENTS
+    } else if 16 == width {
         CRC16_EXPONENTS
     } else if 32 == width {
         CRC32_EXPONENTS
@@ -254,9 +257,18 @@ pub fn keys(width: u8, poly: u64, reflected: bool) -> [u64; 23] {
         panic!("Unsupported width: {width}",);
     };
 
-    let poly = if 16 == width {
+    let poly = if 5 == width {
+        // CRC-5 scaled to 32-bit space: shift left 27 and set bit 32
+        (poly << 27) | (1u64 << 32)
+    } else if 8 == width {
+        // CRC-8 scaled to 32-bit space: shift left 24 and set bit 32
+        (poly << 24) | (1u64 << 32)
+    } else if 16 == width {
         // CRC-16 uses a 17-bit polynomial (16 bits + implicit leading 1) scaled to 32-bit space
         (poly << 16) | (1u64 << 32)
+    } else if 31 == width {
+        // CRC-31 scaled to 32-bit space: shift left 1 and set bit 32
+        (poly << 1) | (1u64 << 32)
     } else if 32 == width {
         poly | (1u64 << 32)
     } else {
@@ -275,7 +287,7 @@ pub fn keys(width: u8, poly: u64, reflected: bool) -> [u64; 23] {
 }
 
 /// The 64-bit Barrett quotient that the final reduction of a CRC computed in 32-bit space
-/// (CRC-32, and CRC-16 scaled to it) uses; 0 for CRC-64.
+/// (CRC-5, CRC-8, CRC-16, CRC-31 and CRC-32) uses; 0 for CRC-64.
 ///
 /// Reflected, it is floor(x^95 / P(x)), bit-reflected. Forward, it is floor(x^96 / P(x)) less
 /// its leading x^64, which the reduction adds back with an XOR. Either lets the final reduction
@@ -287,11 +299,11 @@ pub fn keys(width: u8, poly: u64, reflected: bool) -> [u64; 23] {
 /// Its slot, `keys[0]`, had been unused, so key tables built before it hold 0 there, and the
 /// reduction takes the four-multiply path for them.
 fn barrett_quotient_96(width: u8, polynomial: u64, reflected: bool) -> u64 {
-    if !(width == 16 || width == 32) {
+    if !matches!(width, 5 | 8 | 16 | 31 | 32) {
         return 0;
     }
 
-    // `polynomial` is the 33-bit P(x), leading term included, for both widths here.
+    // `polynomial` is the 33-bit P(x), leading term included, for these widths.
     let degree = if reflected { 95 } else { 96 };
     let mut remainder: u128 = 1 << degree;
     let mut quotient: u128 = 0;
@@ -311,7 +323,7 @@ fn barrett_quotient_96(width: u8, polynomial: u64, reflected: bool) -> u64 {
 }
 
 fn key(width: u8, poly: u64, reflected: bool, exponent: u64) -> u64 {
-    if width == 16 {
+    if width == 5 || width == 8 || width == 16 || width == 31 {
         crc16_key(exponent, reflected, poly)
     } else if width == 32 {
         crc32_key(exponent, reflected, poly)
@@ -460,8 +472,14 @@ fn crc64_key(exponent: u64, reflected: bool, polynomial: u64) -> u64 {
 }
 
 fn polynomial(width: u8, polynomial: u64, reflected: bool) -> u64 {
-    if width == 16 {
+    if width == 5 {
+        crc5_polynomial(polynomial, reflected)
+    } else if width == 8 {
+        crc8_polynomial(polynomial, reflected)
+    } else if width == 16 {
         crc16_polynomial(polynomial, reflected)
+    } else if width == 31 {
+        crc31_polynomial(polynomial, reflected)
     } else if width == 32 {
         crc32_polynomial(polynomial, reflected)
     } else if width == 64 {
@@ -469,6 +487,38 @@ fn polynomial(width: u8, polynomial: u64, reflected: bool) -> u64 {
     } else {
         panic!("Unsupported width: {width}",);
     }
+}
+
+/// Formats a CRC-5 scaled polynomial for reflected PCLMULQDQ operations.
+fn crc5_polynomial(polynomial: u64, reflected: bool) -> u64 {
+    if !reflected {
+        return polynomial;
+    }
+    // Extract original 5-bit poly from scaled polynomial (poly << 27 | 1 << 32)
+    let original_poly = ((polynomial >> 27) & 0x1F) as u8;
+    let reversed = original_poly.reverse_bits() >> 3;
+    ((reversed as u64) << 1) | 1
+}
+
+/// Formats a CRC-8 scaled polynomial for reflected PCLMULQDQ operations.
+fn crc8_polynomial(polynomial: u64, reflected: bool) -> u64 {
+    if !reflected {
+        return polynomial;
+    }
+    // Extract original 8-bit poly from scaled polynomial (poly << 24 | 1 << 32)
+    let original_poly = ((polynomial >> 24) & 0xFF) as u8;
+    ((original_poly.reverse_bits() as u64) << 1) | 1
+}
+
+/// Formats a CRC-31 scaled polynomial for reflected PCLMULQDQ operations.
+fn crc31_polynomial(polynomial: u64, reflected: bool) -> u64 {
+    if !reflected {
+        return polynomial;
+    }
+    // Extract original 31-bit poly from scaled polynomial (poly << 1 | 1 << 32)
+    let original_poly = ((polynomial >> 1) & 0x7FFF_FFFF) as u32;
+    let reversed = bit_reverse(original_poly) >> 1;
+    ((reversed as u64) << 1) | 1
 }
 
 /// Formats a CRC-16 polynomial for use in PCLMULQDQ operations.
@@ -564,7 +614,10 @@ fn crc64_polynomial(polynomial: u64, reflected: bool) -> u64 {
 }
 
 fn mu(width: u8, polynomial: u64, reflected: bool) -> u64 {
-    if width == 16 {
+    if width == 5 || width == 8 || width == 31 {
+        // Scaled to 32-bit space, same as CRC-32
+        crc32_mu(polynomial, reflected)
+    } else if width == 16 {
         crc16_mu(polynomial, reflected)
     } else if width == 32 {
         crc32_mu(polynomial, reflected)
@@ -762,6 +815,128 @@ where
     }
 
     result
+}
+
+/// `x^e mod G` for every `e` below `count`.
+#[cfg(test)]
+fn residues(width: u8, poly: u64, count: usize) -> std::vec::Vec<u64> {
+    let mask = if width == 64 { !0 } else { (1u64 << width) - 1 };
+    let mut value = 1u64;
+    (0..count)
+        .map(|_| {
+            let residue = value;
+            let top = (value >> (width - 1)) & 1;
+            value = (value << 1) & mask;
+            if top == 1 {
+                value ^= poly & mask;
+            }
+            residue
+        })
+        .collect()
+}
+
+/// Whether `x^n + x^(n - d_1) + ... + 1`, with one term for each offset `d` and `n` the last of
+/// them, is a multiple of the generator. The offsets are in ascending order.
+#[cfg(test)]
+pub(crate) fn is_sparse_multiple(width: u8, poly: u64, offsets: &[u32]) -> bool {
+    let Some(&n) = offsets.last() else {
+        return false;
+    };
+    let residue = residues(width, poly, n as usize + 1);
+    offsets.windows(2).all(|pair| pair[0] < pair[1])
+        && offsets.iter().fold(residue[n as usize], |sum, &d| {
+            sum ^ residue[(n - d) as usize]
+        }) == 0
+}
+
+/// A sparse multiple of a generator that has none within [`sparse_multiple`]'s reach: eight
+/// terms, of degree below `below`, as offsets like that function's. It is a set of eight
+/// exponents whose residues `x^e mod G` sum to zero, found as two pairs of pairs: the pairs
+/// whose sums agree in the low `low_bits` bits on a value are joined, and two joins that agree
+/// in the rest are a set. Each round takes another value from a fixed sequence, and the result is
+/// the lowest-degree multiple of all rounds whose offsets are all at least 64, then the smallest
+/// offsets. Not exhaustive: more rounds or a higher bound can find a lower degree. Minutes for the
+/// CRC-64 generators when optimized and far longer when not, so only an ignored test runs it.
+#[cfg(test)]
+pub(crate) fn sparse_multiple_wide(
+    width: u8,
+    poly: u64,
+    below: usize,
+    low_bits: u32,
+    rounds: u32,
+) -> Option<std::vec::Vec<u32>> {
+    use std::vec::Vec;
+
+    let residue = residues(width, poly, below);
+    let low = (1u64 << low_bits) - 1;
+    let mut pairs: Vec<(u64, u16, u16)> = Vec::new();
+    for a in 0..below {
+        for b in a + 1..below {
+            pairs.push((residue[a] ^ residue[b], a as u16, b as u16));
+        }
+    }
+    // the pairs by the low bits of their sums, and where each value's run starts
+    let mut by_low = pairs.clone();
+    by_low.sort_unstable_by_key(|pair| pair.0 & low);
+    let mut start = vec![0u32; (1usize << low_bits) + 1];
+    for pair in &by_low {
+        start[(pair.0 & low) as usize + 1] += 1;
+    }
+    for i in 0..1usize << low_bits {
+        start[i + 1] += start[i];
+    }
+
+    let mut best: Option<Vec<u32>> = None;
+    let mut sequence = 0x9e37_79b9_7f4a_7c15u64;
+    for _ in 0..rounds {
+        sequence ^= sequence << 13;
+        sequence ^= sequence >> 7;
+        sequence ^= sequence << 17;
+        // never zero, which every pair reaches with itself
+        let value = (sequence & low) | 1;
+        // pairs of pairs whose sums are `value` in the low bits, by the rest of the sum
+        let mut joined: Vec<(u64, u32, u32)> = Vec::new();
+        for (i, pair) in pairs.iter().enumerate() {
+            let run = ((pair.0 ^ value) & low) as usize;
+            for j in start[run]..start[run + 1] {
+                joined.push(((pair.0 ^ by_low[j as usize].0) >> low_bits, i as u32, j));
+            }
+        }
+        joined.sort_unstable();
+        for (at, &(rest, i, j)) in joined.iter().enumerate() {
+            for &(other, k, l) in &joined[at + 1..] {
+                if other != rest {
+                    break;
+                }
+                let (p, q, r, s) = (
+                    pairs[i as usize],
+                    by_low[j as usize],
+                    pairs[k as usize],
+                    by_low[l as usize],
+                );
+                let mut exponents = [p.1, p.2, q.1, q.2, r.1, r.2, s.1, s.2];
+                exponents.sort_unstable();
+                if exponents.windows(2).any(|pair| pair[0] == pair[1]) {
+                    continue;
+                }
+                let n = exponents[7] as u32;
+                let mut offsets: Vec<u32> = exponents[..7].iter().map(|&e| n - e as u32).collect();
+                offsets.sort_unstable();
+                // as offsets from the lowest exponent, so the multiple has the term 1
+                let n = offsets[6];
+                if offsets[0] < 64 {
+                    continue;
+                }
+                let better = best
+                    .as_ref()
+                    .is_none_or(|best| (n, &offsets) < (best[6], best));
+                if better {
+                    best = Some(offsets);
+                }
+            }
+        }
+    }
+    best
 }
 
 /// The sparse multiple of a CRC generator that the WebAssembly software path reduces with

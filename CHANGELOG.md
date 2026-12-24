@@ -117,6 +117,9 @@ own changelog up to the fork point continues below, unchanged.
   (all but CRC-32/XFER and six of the seven CRC-64 generators) skips the
   tables for most of a long input, so 43 of the 50 built-in algorithms are
   faster there, up to 4.3x for CRC-16/DNP at 64 KiB. See 1.11.1.
+- A WebAssembly build with `simd128` enabled reduces long inputs by sparse
+  multiples in 16-byte vectors first, for every built-in algorithm. See
+  1.14.0.
 
 ### x86 and aarch64
 
@@ -524,6 +527,15 @@ own changelog up to the fork point continues below, unchanged.
 - `Digest::combine` wraps the byte count instead of overflowing, and the
   public table generators assert their width.
 
+### CRC-5, CRC-8 and CRC-31
+
+- All catalogued variants of CRC-5, CRC-8 and CRC-31 are supported, with
+  custom parameters for widths 5, 8, 16, 31, 32 and 64. They reuse the
+  scaled 32-bit folding kernels on x86, x86_64 and aarch64 and the table
+  fallback elsewhere; `CrcAlgorithm`, the C enum and the C header gain their
+  variants, and `checksum_combine`, `CrcCombine` and `Digest` handle the
+  narrow widths. From the crc-fast-rust fork (see CONTRIBUTORS.md). See 1.14.0.
+
 ## 1.14.0 - 2026-12-21
 
 A build without `std` runs the same kernels as a `std` build on x86, x86_64,
@@ -532,6 +544,16 @@ unchanged, except that the AVX-512 tiers now require AVX512F to be reported.
 
 ### Added
 
+- CRC-5, CRC-8 and CRC-31 support: all 24 catalogued variants (3 CRC-5,
+  20 CRC-8, CRC-31/PHILIPS) are built in, and custom parameters accept
+  widths 5, 8, 16, 31, 32 and 64. The new widths use the existing scaled
+  32-bit folding kernels on x86, x86_64 and aarch64, and the table fallback
+  elsewhere. `CrcAlgorithm`, `CrcTurboAlgorithm` and the C header gain the
+  variants; `checksum_combine`, `CrcCombine` and `Digest` (with `output_size`
+  rounded up to whole bytes) support them. The software tables grow from
+  fifty algorithms (664 KiB) to seventy-four (1,048 KiB).
+- Ported from the crc-fast-rust fork's CRC-5/8/31 work, credited in
+  CONTRIBUTORS.md.
 - `assume_cpu_features` and `CpuFeatures`, for callers that know what their
   CPU has where the crate cannot find out, such as a kernel or firmware. The
   function is `unsafe`: the caller asserts that the CPU has the features and
@@ -551,6 +573,28 @@ unchanged, except that the AVX-512 tiers now require AVX512F to be reported.
   `/proc/self/auxv`. It is for programs that run where `/proc` is not
   available, and the final program must link libc. With `std` it changes
   nothing.
+- A 128-bit reduction for WebAssembly builds that enable `simd128`
+  (`-C target-feature=+simd128`). Raising a sparse multiple of the generator
+  to a power of two scales its offsets to whole bytes, so each 16-byte vector
+  is XORed onto later ones with no shifts, the same way in both bit orders.
+  It covers every built-in algorithm, and custom parameters with one of
+  their generators:
+  - the 44 whose generator has a sparse multiple of at most five offsets and
+    degree 320, from 2 KiB (8 KiB for the four CRC-16 generators whose
+    multiple has one offset);
+  - the CRC-5, CRC-8 and CRC-31 algorithms, from 512 bytes (CRC-31 from
+    1 KiB);
+  - the other six CRC-64 algorithms, from 3 KiB (CRC-64/REDIS from 4 KiB),
+    by multiples of eight terms and a degree of 1403 to 2877.
+
+  What a reduction leaves goes to one at a smaller scale when that takes it,
+  then to the path a build without `simd128` uses, and that build is
+  unchanged. Under wasmtime on Apple silicon, 1 MiB inputs ran at these
+  multiples of the speed of a build without `simd128`: CRC-32/ISO-HDLC 2.9x,
+  CRC-32/ISCSI 3.6x, CRC-16/ARC 4.2x, CRC-64/GO-ISO 4.2x, CRC-64/XZ 5.9x,
+  CRC-64/NVME 6.0x, CRC-31/PHILIPS 6.5x, CRC-8/SMBUS 16x and CRC-5/USB 21x.
+  The module for CRC-64/NVME alone is 41 KB with `simd128` and 39 KB
+  without.
 
 ### Changed with and without `std`
 

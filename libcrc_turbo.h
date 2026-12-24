@@ -30,7 +30,7 @@ typedef enum CrcTurboError {
    */
   InvalidKeyCount = 3,
   /**
-   * Unsupported CRC width (must be 16, 32 or 64)
+   * Unsupported CRC width (must be 5, 8, 16, 31, 32 or 64)
    */
   UnsupportedWidth = 4,
   /**
@@ -127,6 +127,30 @@ typedef enum CrcTurboAlgorithm {
   Crc64Redis,
   Crc64We,
   Crc64Xz,
+  Crc5Usb,
+  Crc5EpcC1G2,
+  Crc5G704,
+  Crc8Smbus,
+  Crc8I4321,
+  Crc8Rohc,
+  Crc8GsmA,
+  Crc8MifareMad,
+  Crc8ICode,
+  Crc8Hitag,
+  Crc8SaeJ1850,
+  Crc8Tech3250,
+  Crc8Opensafety,
+  Crc8Autosar,
+  Crc8MaximDow,
+  Crc8Nrsc5,
+  Crc8Darc,
+  Crc8GsmB,
+  Crc8Lte,
+  Crc8Wcdma,
+  Crc8Cdma2000,
+  Crc8Bluetooth,
+  Crc8DvbS2,
+  Crc31Philips,
 } CrcTurboAlgorithm;
 
 /**
@@ -310,7 +334,7 @@ uint64_t crc_turbo_checksum_combine_with_params(struct CrcTurboParams params,
 /**
  * Returns the custom CRC parameters for a given set of Rocksoft CRC parameters
  *
- * If width is not 16, 32 or 64, sets error to UnsupportedWidth; if poly has a bit set at or
+ * If width is not 5, 8, 16, 31, 32 or 64, sets error to UnsupportedWidth; if poly has a bit set at or
  * above bit width, sets error to PolyOutsideWidth; if the library already holds the most key
  * sets it keeps, sets error to KeyStorageFull. In each of those cases the parameters are
  * returned without keys, which every _with_params function rejects.

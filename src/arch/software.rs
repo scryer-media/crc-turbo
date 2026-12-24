@@ -9,6 +9,8 @@ extern crate alloc;
 
 #[cfg(any(test, target_family = "wasm"))]
 use crate::arch::sparse;
+#[cfg(all(target_family = "wasm", target_feature = "simd128"))]
+use crate::arch::wide;
 use crate::CrcAlgorithm;
 use crate::CrcParams;
 
@@ -337,6 +339,23 @@ static CUSTOM_CRC32_CACHE: Once<Mutex<HashMap<Crc32Key, Crc32CacheValue>>> = Onc
 #[cfg(all(not(feature = "std"), feature = "cache"))]
 static CUSTOM_CRC64_CACHE: Once<Mutex<HashMap<Crc64Key, Crc64CacheValue>>> = Once::new();
 
+// Cache key for the narrow widths computed in 32-bit space (CRC-5, CRC-8, CRC-31):
+// the width, polynomial and bit order determine the table.
+#[cfg(feature = "alloc")]
+#[cfg(any(feature = "std", feature = "cache"))]
+type CrcScaledKey = (u8, u32, bool);
+#[cfg(feature = "alloc")]
+#[cfg(any(feature = "std", feature = "cache"))]
+type CrcScaledCacheValue = &'static [[u32; 256]; 16];
+
+#[cfg(feature = "alloc")]
+#[cfg(feature = "std")]
+static CUSTOM_SCALED_CACHE: OnceLock<Mutex<HashMap<CrcScaledKey, CrcScaledCacheValue>>> =
+    OnceLock::new();
+#[cfg(feature = "alloc")]
+#[cfg(all(not(feature = "std"), feature = "cache"))]
+static CUSTOM_SCALED_CACHE: Once<Mutex<HashMap<CrcScaledKey, CrcScaledCacheValue>>> = Once::new();
+
 // ============================================================================
 // Main dispatch function
 // ============================================================================
@@ -345,6 +364,7 @@ static CUSTOM_CRC64_CACHE: Once<Mutex<HashMap<Crc64Key, Crc64CacheValue>>> = Onc
 #[allow(deprecated)]
 pub(crate) fn update(state: u64, data: &[u8], params: &CrcParams) -> u64 {
     match params.width {
+        5 | 8 | 31 => update_scaled(state as u32, data, params) as u64,
         16 => update_crc16(state as u16, data, params) as u64,
         32 => update_crc32(state as u32, data, params) as u64,
         64 => update_crc64(state, data, params),
@@ -352,8 +372,144 @@ pub(crate) fn update(state: u64, data: &[u8], params: &CrcParams) -> u64 {
     }
 }
 
-/// The table path with, on WebAssembly, the sparse-multiple reduction in front of it for inputs
-/// at least `kernel.min_len` long. Built-in algorithms pass their kernel as a constant, so one
+/// Update a width below 32 bits through a table computed in 32-bit space: reflected
+/// registers live in the low bits, forward registers are shifted to the top before the
+/// update and shifted back after it. On WebAssembly with `simd128` the reductions in 16-byte
+/// vectors come first, on the register as it is.
+#[inline(always)]
+fn scaled_u32_update(
+    state: u32,
+    table: &[[u32; 256]; 16],
+    refin: bool,
+    data: &[u8],
+    width: u8,
+    kernels: Kernels,
+) -> u32 {
+    let mask = u32::MAX >> (32 - width);
+    let shift = 32 - width;
+    #[cfg(all(target_family = "wasm", target_feature = "simd128"))]
+    let mut wide_tail = wide::Tail::new();
+    #[cfg(all(target_family = "wasm", target_feature = "simd128"))]
+    let (state, data) =
+        match (kernels.wide).reduce((state & mask) as u64, width, refin, data, &mut wide_tail) {
+            Some(left) => (0, left),
+            None => (state, data),
+        };
+    let _ = kernels;
+    let crc = if refin {
+        state & mask
+    } else {
+        (state & mask) << shift
+    };
+    let crc = native_update_u32(crc, table, refin, data);
+    if refin {
+        crc & mask
+    } else {
+        (crc >> shift) & mask
+    }
+}
+
+/// The table update for CRC-5, CRC-8 and CRC-31.
+fn update_scaled(state: u32, data: &[u8], params: &CrcParams) -> u32 {
+    match builtin_table_u32(params.algorithm) {
+        Some((table, refin)) => scaled_u32_update(
+            state,
+            table,
+            refin,
+            data,
+            params.width,
+            runtime_kernels(params.width, params, refin, data.len()),
+        ),
+        None => update_scaled_custom(state, data, params),
+    }
+}
+
+#[cfg(feature = "alloc")]
+fn update_scaled_custom(state: u32, data: &[u8], params: &CrcParams) -> u32 {
+    let width = params.width;
+    let refin = params.refin;
+
+    #[cfg(any(feature = "std", feature = "cache"))]
+    let table: &'static [[u32; 256]; 16] = {
+        let key: CrcScaledKey = (width, params.poly as u32, refin);
+
+        #[cfg(feature = "std")]
+        let cache_guard = CUSTOM_SCALED_CACHE
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap();
+        #[cfg(all(not(feature = "std"), feature = "cache"))]
+        let cache_guard = CUSTOM_SCALED_CACHE
+            .call_once(|| Mutex::new(HashMap::new()))
+            .lock();
+
+        match cache_guard.get(&key) {
+            Some(&table) => table,
+            None => {
+                drop(cache_guard);
+                return update_scaled_custom_miss(state, data, params);
+            }
+        }
+    };
+
+    #[cfg(not(any(feature = "std", feature = "cache")))]
+    let owned = boxed_table_u32(width, params.poly as u32, refin);
+    #[cfg(not(any(feature = "std", feature = "cache")))]
+    let table: &[[u32; 256]; 16] = &owned;
+
+    scaled_u32_update(
+        state,
+        table,
+        refin,
+        data,
+        width,
+        runtime_kernels(width, params, refin, data.len()),
+    )
+}
+
+#[cfg(feature = "alloc")]
+#[cfg(any(feature = "std", feature = "cache"))]
+#[cold]
+#[inline(never)]
+fn update_scaled_custom_miss(state: u32, data: &[u8], params: &CrcParams) -> u32 {
+    use alloc::boxed::Box;
+
+    let width = params.width;
+    let refin = params.refin;
+    let key: CrcScaledKey = (width, params.poly as u32, refin);
+    let kernels = runtime_kernels(width, params, refin, data.len());
+
+    #[cfg(feature = "std")]
+    let mut cache_guard = CUSTOM_SCALED_CACHE
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap();
+    #[cfg(all(not(feature = "std"), feature = "cache"))]
+    let mut cache_guard = CUSTOM_SCALED_CACHE
+        .call_once(|| Mutex::new(HashMap::new()))
+        .lock();
+
+    if !cache_guard.contains_key(&key) && cache_guard.len() >= MAX_CACHED_CUSTOM_TABLES {
+        drop(cache_guard);
+        let owned = boxed_table_u32(width, params.poly as u32, refin);
+        return scaled_u32_update(state, &owned, refin, data, width, kernels);
+    }
+    let table: &'static [[u32; 256]; 16] = cache_guard
+        .entry(key)
+        .or_insert_with(|| Box::leak(boxed_table_u32(width, params.poly as u32, refin)));
+    drop(cache_guard);
+    scaled_u32_update(state, table, refin, data, width, kernels)
+}
+
+#[cfg(not(feature = "alloc"))]
+#[inline(never)]
+fn update_scaled_custom(state: u32, data: &[u8], params: &CrcParams) -> u32 {
+    nibble_scaled_u32(state, params.width, params.poly as u32, params.refin, data)
+}
+
+/// The table path with, on WebAssembly, the sparse-multiple reductions in front of it for inputs
+/// long enough: with `simd128` those in 16-byte vectors, then the one in 64-bit words on the input
+/// or on what the first left of it. Built-in algorithms pass their kernels as a constant, so one
 /// without a kernel compiles to the table loop alone.
 macro_rules! table_update {
     ($name:ident, $native:ident, $t:ty, $width:literal) => {
@@ -363,10 +519,18 @@ macro_rules! table_update {
             table: &[[$t; 256]; 16],
             refin: bool,
             data: &[u8],
-            kernel: Option<Kernel>,
+            kernels: Kernels,
         ) -> $t {
+            #[cfg(all(target_family = "wasm", target_feature = "simd128"))]
+            let mut wide_tail = wide::Tail::new();
+            #[cfg(all(target_family = "wasm", target_feature = "simd128"))]
+            let (state, data) =
+                match (kernels.wide).reduce(state as u64, $width, refin, data, &mut wide_tail) {
+                    Some(left) => (0, left),
+                    None => (state, data),
+                };
             #[cfg(target_family = "wasm")]
-            if let Some(kernel) = kernel {
+            if let Some(kernel) = kernels.sparse {
                 if data.len() >= kernel.min_len {
                     let mut tail = [0u8; sparse::TAIL_MAX];
                     let len = (kernel.reduce)(state as u64, $width, refin, data, &mut tail);
@@ -374,7 +538,7 @@ macro_rules! table_update {
                 }
             }
             #[cfg(not(target_family = "wasm"))]
-            let _ = kernel;
+            let _ = kernels;
             $native(state, table, refin, data)
         }
     };
@@ -383,33 +547,57 @@ table_update!(table_update_u16, native_update_u16, u16, 16);
 table_update!(table_update_u32, native_update_u32, u32, 32);
 table_update!(table_update_u64, native_update_u64, u64, 64);
 
-/// The kernel type `table_update` takes: the sparse reduction on WebAssembly, nothing elsewhere.
-#[cfg(any(test, target_family = "wasm"))]
-type Kernel = sparse::Kernel;
-#[cfg(not(any(test, target_family = "wasm")))]
+/// The reductions `table_update` takes for one generator and bit order: the sparse kernel on
+/// WebAssembly and the wide tiers where it has `simd128`, nothing elsewhere.
 #[derive(Clone, Copy)]
-enum Kernel {}
-
-/// The kernel for parameters known only at run time. The length is checked first so short inputs
-/// skip the lookup.
-#[inline(always)]
-fn runtime_kernel(width: u8, params: &CrcParams, refin: bool, len: usize) -> Option<Kernel> {
+struct Kernels {
     #[cfg(target_family = "wasm")]
-    if len >= sparse::MIN_LEN {
-        return sparse::dispatch(width, params.poly, refin);
-    }
-    let _ = (width, params, refin, len);
-    None
+    sparse: Option<sparse::Kernel>,
+    #[cfg(all(target_family = "wasm", target_feature = "simd128"))]
+    wide: wide::Tiers,
 }
 
-/// The kernel for a built-in algorithm, as a constant.
-macro_rules! const_kernel {
-    ($width:literal, $params:expr) => {{
-        #[cfg(target_family = "wasm")]
-        const KERNEL: Option<Kernel> = sparse::dispatch($width, $params.poly, $params.refin);
+impl Kernels {
+    /// The kernels for parameters known at compile time.
+    const fn new(width: u8, poly: u64, refin: bool) -> Self {
         #[cfg(not(target_family = "wasm"))]
-        const KERNEL: Option<Kernel> = None;
-        KERNEL
+        let _ = (width, poly, refin);
+        Self {
+            #[cfg(target_family = "wasm")]
+            sparse: sparse::dispatch(width, poly, refin),
+            #[cfg(all(target_family = "wasm", target_feature = "simd128"))]
+            wide: wide::dispatch(width, poly),
+        }
+    }
+}
+
+/// The kernels for parameters known only at run time. The length is checked first so short inputs
+/// skip the lookups.
+#[inline(always)]
+fn runtime_kernels(width: u8, params: &CrcParams, refin: bool, len: usize) -> Kernels {
+    #[cfg(not(target_family = "wasm"))]
+    let _ = (width, params, refin, len);
+    Kernels {
+        #[cfg(target_family = "wasm")]
+        sparse: if len >= sparse::MIN_LEN {
+            sparse::dispatch(width, params.poly, refin)
+        } else {
+            None
+        },
+        #[cfg(all(target_family = "wasm", target_feature = "simd128"))]
+        wide: if len >= wide::MIN_LEN {
+            wide::dispatch(width, params.poly)
+        } else {
+            wide::Tiers::NONE
+        },
+    }
+}
+
+/// The kernels for a built-in algorithm, as a constant.
+macro_rules! const_kernels {
+    ($width:literal, $params:expr) => {{
+        const KERNELS: Kernels = Kernels::new($width, $params.poly, $params.refin);
+        KERNELS
     }};
 }
 
@@ -432,13 +620,10 @@ macro_rules! const_kernel {
 )]
 pub(crate) mod calc {
     use super::{
-        builtin_table_u16, builtin_table_u32, builtin_table_u64, table_update_u16,
-        table_update_u32, table_update_u64, Kernel,
+        builtin_table_u16, builtin_table_u32, builtin_table_u64, scaled_u32_update,
+        table_update_u16, table_update_u32, table_update_u64, Kernels,
     };
-    #[cfg(target_family = "wasm")]
-    use crate::arch::sparse;
-    #[cfg_attr(not(target_family = "wasm"), allow(unused_imports))]
-    use crate::{crc16, crc32, crc64, CrcAlgorithm, CrcParams};
+    use crate::{crc16, crc31, crc32, crc5, crc64, crc8, CrcAlgorithm, CrcParams};
 
     macro_rules! calculators {
         ($($alg:ident: $width:tt $params:path;)+) => {
@@ -456,15 +641,20 @@ pub(crate) mod calc {
         };
         (@update 16, $alg:ident, $params:path, $state:ident, $data:ident) => {{
             let (table, refin) = builtin(builtin_table_u16(CrcAlgorithm::$alg));
-            table_update_u16($state as u16, table, refin, $data, const_kernel!(16, $params)) as u64
+            table_update_u16($state as u16, table, refin, $data, const_kernels!(16, $params)) as u64
         }};
         (@update 32, $alg:ident, $params:path, $state:ident, $data:ident) => {{
             let (table, refin) = builtin(builtin_table_u32(CrcAlgorithm::$alg));
-            table_update_u32($state as u32, table, refin, $data, const_kernel!(32, $params)) as u64
+            table_update_u32($state as u32, table, refin, $data, const_kernels!(32, $params)) as u64
         }};
         (@update 64, $alg:ident, $params:path, $state:ident, $data:ident) => {{
             let (table, refin) = builtin(builtin_table_u64(CrcAlgorithm::$alg));
-            table_update_u64($state, table, refin, $data, const_kernel!(64, $params))
+            table_update_u64($state, table, refin, $data, const_kernels!(64, $params))
+        }};
+        (@update scaled, $alg:ident, $params:path, $state:ident, $data:ident) => {{
+            let (table, refin) = builtin(builtin_table_u32(CrcAlgorithm::$alg));
+            const KERNELS: Kernels = Kernels::new($params.width, $params.poly, $params.refin);
+            scaled_u32_update($state as u32, table, refin, $data, $params.width, KERNELS) as u64
         }};
     }
 
@@ -508,6 +698,30 @@ pub(crate) mod calc {
         Crc16Umts: 16 crc16::consts::CRC16_UMTS;
         Crc16Usb: 16 crc16::consts::CRC16_USB;
         Crc16Xmodem: 16 crc16::consts::CRC16_XMODEM;
+        Crc5Usb: scaled crc5::consts::CRC5_USB;
+        Crc5EpcC1G2: scaled crc5::consts::CRC5_EPC_C1G2;
+        Crc5G704: scaled crc5::consts::CRC5_G_704;
+        Crc8Smbus: scaled crc8::consts::CRC8_SMBUS;
+        Crc8I4321: scaled crc8::consts::CRC8_I_432_1;
+        Crc8Rohc: scaled crc8::consts::CRC8_ROHC;
+        Crc8GsmA: scaled crc8::consts::CRC8_GSM_A;
+        Crc8MifareMad: scaled crc8::consts::CRC8_MIFARE_MAD;
+        Crc8ICode: scaled crc8::consts::CRC8_I_CODE;
+        Crc8Hitag: scaled crc8::consts::CRC8_HITAG;
+        Crc8SaeJ1850: scaled crc8::consts::CRC8_SAE_J1850;
+        Crc8Tech3250: scaled crc8::consts::CRC8_TECH_3250;
+        Crc8Opensafety: scaled crc8::consts::CRC8_OPENSAFETY;
+        Crc8Autosar: scaled crc8::consts::CRC8_AUTOSAR;
+        Crc8MaximDow: scaled crc8::consts::CRC8_MAXIM_DOW;
+        Crc8Nrsc5: scaled crc8::consts::CRC8_NRSC_5;
+        Crc8Darc: scaled crc8::consts::CRC8_DARC;
+        Crc8GsmB: scaled crc8::consts::CRC8_GSM_B;
+        Crc8Lte: scaled crc8::consts::CRC8_LTE;
+        Crc8Wcdma: scaled crc8::consts::CRC8_WCDMA;
+        Crc8Cdma2000: scaled crc8::consts::CRC8_CDMA2000;
+        Crc8Bluetooth: scaled crc8::consts::CRC8_BLUETOOTH;
+        Crc8DvbS2: scaled crc8::consts::CRC8_DVB_S2;
+        Crc31Philips: scaled crc31::consts::CRC31_PHILIPS;
         Crc32Aixm: 32 crc32::consts::CRC32_AIXM;
         Crc32Autosar: 32 crc32::consts::CRC32_AUTOSAR;
         Crc32Base91D: 32 crc32::consts::CRC32_BASE91_D;
@@ -617,6 +831,20 @@ nibble_update!(nibble_update_u16, u16, 16);
 nibble_update!(nibble_update_u32, u32, 32);
 nibble_update!(nibble_update_u64, u64, 64);
 
+/// Custom CRC-5, CRC-8 and CRC-31 without the `alloc` feature, scaled to 32-bit space
+/// around the nibble update.
+#[cfg(any(test, not(feature = "alloc")))]
+fn nibble_scaled_u32(state: u32, width: u8, poly: u32, refin: bool, data: &[u8]) -> u32 {
+    let mask = u32::MAX >> (32 - width);
+    let shift = 32 - width;
+    let poly = poly << shift;
+    if refin {
+        nibble_update_u32(state & mask, poly, true, data) & mask
+    } else {
+        (nibble_update_u32((state & mask) << shift, poly, false, data) >> shift) & mask
+    }
+}
+
 // ============================================================================
 // CRC-16 dispatch
 // ============================================================================
@@ -628,7 +856,7 @@ fn update_crc16(state: u16, data: &[u8], params: &CrcParams) -> u16 {
             table,
             refin,
             data,
-            runtime_kernel(16, params, refin, data.len()),
+            runtime_kernels(16, params, refin, data.len()),
         ),
         None => update_crc16_custom(state, data, params),
     }
@@ -714,7 +942,7 @@ fn update_crc16_custom(state: u16, data: &[u8], params: &CrcParams) -> u16 {
         table,
         refin,
         data,
-        runtime_kernel(16, params, refin, data.len()),
+        runtime_kernels(16, params, refin, data.len()),
     )
 }
 
@@ -730,7 +958,7 @@ fn update_crc16_custom_miss(state: u16, data: &[u8], params: &CrcParams) -> u16 
 
     let refin = params.refin;
     let key: Crc16Key = (params.poly as u16, refin);
-    let kernel = runtime_kernel(16, params, refin, data.len());
+    let kernels = runtime_kernels(16, params, refin, data.len());
 
     #[cfg(feature = "std")]
     let mut cache_guard = CUSTOM_CRC16_CACHE
@@ -745,13 +973,13 @@ fn update_crc16_custom_miss(state: u16, data: &[u8], params: &CrcParams) -> u16 
     if !cache_guard.contains_key(&key) && cache_guard.len() >= MAX_CACHED_CUSTOM_TABLES {
         drop(cache_guard);
         let owned = boxed_table_u16(params.width, params.poly as u16, refin);
-        return table_update_u16(state, &owned, refin, data, kernel);
+        return table_update_u16(state, &owned, refin, data, kernels);
     }
     let table: &'static [[u16; 256]; 16] = cache_guard
         .entry(key)
         .or_insert_with(|| Box::leak(boxed_table_u16(params.width, params.poly as u16, refin)));
     drop(cache_guard);
-    table_update_u16(state, table, refin, data, kernel)
+    table_update_u16(state, table, refin, data, kernels)
 }
 
 /// Custom parameters without the `alloc` feature: a 16-entry table built on the stack for the
@@ -774,7 +1002,7 @@ fn update_crc32(state: u32, data: &[u8], params: &CrcParams) -> u32 {
             table,
             refin,
             data,
-            runtime_kernel(32, params, refin, data.len()),
+            runtime_kernels(32, params, refin, data.len()),
         ),
         None => update_crc32_custom(state, data, params),
     }
@@ -786,6 +1014,30 @@ fn update_crc32(state: u32, data: &[u8], params: &CrcParams) -> u32 {
 #[inline(always)]
 fn builtin_table_u32(algorithm: CrcAlgorithm) -> Option<(&'static [[u32; 256]; 16], bool)> {
     Some(match algorithm {
+        CrcAlgorithm::Crc5Usb => (&tables::crc5::CRC5_USB_TABLE, true),
+        CrcAlgorithm::Crc5EpcC1G2 => (&tables::crc5::CRC5_EPC_C1G2_TABLE, false),
+        CrcAlgorithm::Crc5G704 => (&tables::crc5::CRC5_G_704_TABLE, true),
+        CrcAlgorithm::Crc8Smbus => (&tables::crc8::CRC8_SMBUS_TABLE, false),
+        CrcAlgorithm::Crc8I4321 => (&tables::crc8::CRC8_I_432_1_TABLE, false),
+        CrcAlgorithm::Crc8Rohc => (&tables::crc8::CRC8_ROHC_TABLE, true),
+        CrcAlgorithm::Crc8GsmA => (&tables::crc8::CRC8_GSM_A_TABLE, false),
+        CrcAlgorithm::Crc8MifareMad => (&tables::crc8::CRC8_MIFARE_MAD_TABLE, false),
+        CrcAlgorithm::Crc8ICode => (&tables::crc8::CRC8_I_CODE_TABLE, false),
+        CrcAlgorithm::Crc8Hitag => (&tables::crc8::CRC8_HITAG_TABLE, false),
+        CrcAlgorithm::Crc8SaeJ1850 => (&tables::crc8::CRC8_SAE_J1850_TABLE, false),
+        CrcAlgorithm::Crc8Tech3250 => (&tables::crc8::CRC8_TECH_3250_TABLE, true),
+        CrcAlgorithm::Crc8Opensafety => (&tables::crc8::CRC8_OPENSAFETY_TABLE, false),
+        CrcAlgorithm::Crc8Autosar => (&tables::crc8::CRC8_AUTOSAR_TABLE, false),
+        CrcAlgorithm::Crc8MaximDow => (&tables::crc8::CRC8_MAXIM_DOW_TABLE, true),
+        CrcAlgorithm::Crc8Nrsc5 => (&tables::crc8::CRC8_NRSC_5_TABLE, false),
+        CrcAlgorithm::Crc8Darc => (&tables::crc8::CRC8_DARC_TABLE, true),
+        CrcAlgorithm::Crc8GsmB => (&tables::crc8::CRC8_GSM_B_TABLE, false),
+        CrcAlgorithm::Crc8Lte => (&tables::crc8::CRC8_LTE_TABLE, false),
+        CrcAlgorithm::Crc8Wcdma => (&tables::crc8::CRC8_WCDMA_TABLE, true),
+        CrcAlgorithm::Crc8Cdma2000 => (&tables::crc8::CRC8_CDMA2000_TABLE, false),
+        CrcAlgorithm::Crc8Bluetooth => (&tables::crc8::CRC8_BLUETOOTH_TABLE, true),
+        CrcAlgorithm::Crc8DvbS2 => (&tables::crc8::CRC8_DVB_S2_TABLE, false),
+        CrcAlgorithm::Crc31Philips => (&tables::crc31::CRC31_PHILIPS_TABLE, false),
         CrcAlgorithm::Crc32Aixm => (&tables::crc32::CRC32_AIXM_TABLE, false),
         CrcAlgorithm::Crc32Autosar => (&tables::crc32::CRC32_AUTOSAR_TABLE, true),
         CrcAlgorithm::Crc32Base91D => (&tables::crc32::CRC32_BASE91_D_TABLE, true),
@@ -842,7 +1094,7 @@ fn update_crc32_custom(state: u32, data: &[u8], params: &CrcParams) -> u32 {
         table,
         refin,
         data,
-        runtime_kernel(32, params, refin, data.len()),
+        runtime_kernels(32, params, refin, data.len()),
     )
 }
 
@@ -858,7 +1110,7 @@ fn update_crc32_custom_miss(state: u32, data: &[u8], params: &CrcParams) -> u32 
 
     let refin = params.refin;
     let key: Crc32Key = (params.poly as u32, refin);
-    let kernel = runtime_kernel(32, params, refin, data.len());
+    let kernels = runtime_kernels(32, params, refin, data.len());
 
     #[cfg(feature = "std")]
     let mut cache_guard = CUSTOM_CRC32_CACHE
@@ -873,13 +1125,13 @@ fn update_crc32_custom_miss(state: u32, data: &[u8], params: &CrcParams) -> u32 
     if !cache_guard.contains_key(&key) && cache_guard.len() >= MAX_CACHED_CUSTOM_TABLES {
         drop(cache_guard);
         let owned = boxed_table_u32(params.width, params.poly as u32, refin);
-        return table_update_u32(state, &owned, refin, data, kernel);
+        return table_update_u32(state, &owned, refin, data, kernels);
     }
     let table: &'static [[u32; 256]; 16] = cache_guard
         .entry(key)
         .or_insert_with(|| Box::leak(boxed_table_u32(params.width, params.poly as u32, refin)));
     drop(cache_guard);
-    table_update_u32(state, table, refin, data, kernel)
+    table_update_u32(state, table, refin, data, kernels)
 }
 
 /// Custom parameters without the `alloc` feature: a 16-entry table built on the stack for the
@@ -902,7 +1154,7 @@ fn update_crc64(state: u64, data: &[u8], params: &CrcParams) -> u64 {
             table,
             refin,
             data,
-            runtime_kernel(64, params, refin, data.len()),
+            runtime_kernels(64, params, refin, data.len()),
         ),
         None => update_crc64_custom(state, data, params),
     }
@@ -965,7 +1217,7 @@ fn update_crc64_custom(state: u64, data: &[u8], params: &CrcParams) -> u64 {
         table,
         refin,
         data,
-        runtime_kernel(64, params, refin, data.len()),
+        runtime_kernels(64, params, refin, data.len()),
     )
 }
 
@@ -981,7 +1233,7 @@ fn update_crc64_custom_miss(state: u64, data: &[u8], params: &CrcParams) -> u64 
 
     let refin = params.refin;
     let key: Crc64Key = (params.poly, refin);
-    let kernel = runtime_kernel(64, params, refin, data.len());
+    let kernels = runtime_kernels(64, params, refin, data.len());
 
     #[cfg(feature = "std")]
     let mut cache_guard = CUSTOM_CRC64_CACHE
@@ -996,13 +1248,13 @@ fn update_crc64_custom_miss(state: u64, data: &[u8], params: &CrcParams) -> u64 
     if !cache_guard.contains_key(&key) && cache_guard.len() >= MAX_CACHED_CUSTOM_TABLES {
         drop(cache_guard);
         let owned = boxed_table_u64(params.width, params.poly, refin);
-        return table_update_u64(state, &owned, refin, data, kernel);
+        return table_update_u64(state, &owned, refin, data, kernels);
     }
     let table: &'static [[u64; 256]; 16] = cache_guard
         .entry(key)
         .or_insert_with(|| Box::leak(boxed_table_u64(params.width, params.poly, refin)));
     drop(cache_guard);
-    table_update_u64(state, table, refin, data, kernel)
+    table_update_u64(state, table, refin, data, kernels)
 }
 
 /// Custom parameters without the `alloc` feature: a 16-entry table built on the stack for the
@@ -1025,7 +1277,7 @@ mod generated {
     use alloc::boxed::Box;
 
     /// One slot per `CrcAlgorithm` discriminant. Boxed, so an unused slot costs a pointer.
-    const SLOTS: usize = 64;
+    const SLOTS: usize = 96;
 
     #[cfg(feature = "std")]
     type Slot<T> = std::sync::OnceLock<Box<T>>;
@@ -1069,9 +1321,13 @@ mod generated {
     }
 
     pub(super) fn u32(algorithm: CrcAlgorithm) -> (&'static [[u32; 256]; 16], bool) {
-        let params = params(algorithm, 32);
+        let params = crate::get_calculator_params(algorithm).1;
+        assert!(
+            matches!(params.width, 5 | 8 | 31 | 32),
+            "Invalid algorithm for u32 CRC"
+        );
         let table = fill(slot(&U32, algorithm), || {
-            boxed_table_u32(32, params.poly as u32, params.refin)
+            boxed_table_u32(params.width, params.poly as u32, params.refin)
         });
         (table, params.refin)
     }
@@ -1400,11 +1656,12 @@ mod table_tests {
                         "{algorithm:?}"
                     );
                 }
-                32 => {
+                5 | 8 | 31 | 32 => {
                     let (table, refin) = builtin_table_u32(algorithm).expect("built-in table");
                     assert_eq!(refin, params.refin, "{algorithm:?}");
                     assert!(
-                        *table == generate_table_u32(32, params.poly as u32, params.refin),
+                        *table
+                            == generate_table_u32(params.width, params.poly as u32, params.refin),
                         "{algorithm:?}"
                     );
                 }
@@ -1481,6 +1738,14 @@ mod table_tests {
                 params.refin,
                 data,
             ) as u64,
+            5 | 8 | 31 => scaled_u32_update(
+                state as u32,
+                &boxed_table_u32(params.width, params.poly as u32, params.refin),
+                params.refin,
+                data,
+                params.width,
+                Kernels::new(0, 0, false),
+            ) as u64,
             _ => native_update_u64(
                 state,
                 &boxed_table_u64(64, params.poly, params.refin),
@@ -1520,6 +1785,13 @@ mod table_tests {
                         ) as u64,
                         32 => nibble_update_u32(
                             state as u32,
+                            params.poly as u32,
+                            params.refin,
+                            &data[..len],
+                        ) as u64,
+                        5 | 8 | 31 => nibble_scaled_u32(
+                            state as u32,
+                            params.width,
                             params.poly as u32,
                             params.refin,
                             &data[..len],
@@ -1568,6 +1840,46 @@ mod table_tests {
             entries == 1 || cached_custom_tables()[0] >= MAX_CACHED_CUSTOM_TABLES,
             "{entries} tables cached for one polynomial"
         );
+    }
+
+    /// Custom parameters for CRC-5, CRC-8 and CRC-31, both bit orders, through the scaled
+    /// table cache and, in the allocation-free build, the scaled nibble path, against the
+    /// reference implementation.
+    #[test]
+    fn custom_narrow_parameters_match_the_reference() {
+        let mut data = [0u8; 300];
+        for (i, byte) in data.iter_mut().enumerate() {
+            *byte = (i as u8).wrapping_mul(37).wrapping_add(11);
+        }
+        let lengths: &[usize] = if cfg!(miri) {
+            &[0, 1, 17]
+        } else {
+            &[0, 1, 7, 15, 16, 17, 63, 127, 128, 255, 300]
+        };
+        for config in TEST_ALL_CONFIGS {
+            let params = config.get_params();
+            if !matches!(params.width, 5 | 8 | 31) {
+                continue;
+            }
+            let custom = CrcParams::new(
+                params.name,
+                params.width,
+                params.poly,
+                params.init,
+                params.refin,
+                params.xorout,
+                params.check,
+            );
+            for &len in lengths {
+                assert_eq!(
+                    (update(custom.init_algorithm, &data[..len], &custom) ^ custom.xorout)
+                        & (u64::MAX >> (64 - custom.width)),
+                    config.checksum_with_reference(&data[..len]),
+                    "{} at {len} bytes",
+                    params.name
+                );
+            }
+        }
     }
 
     /// Past its cap the custom-table cache stops growing and the tables built for each call

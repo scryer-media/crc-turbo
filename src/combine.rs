@@ -130,7 +130,7 @@ impl Field {
     #[inline]
     fn new(poly: u64, width: u8) -> Self {
         assert!(
-            matches!(width, 16 | 32 | 64),
+            matches!(width, 5 | 8 | 16 | 31 | 32 | 64),
             "Unsupported CRC width: {width}"
         );
 
@@ -236,7 +236,7 @@ mod powers {
     }
 
     /// One slot per `CrcAlgorithm` discriminant. Boxed, so an unused slot costs a pointer.
-    const SLOTS: usize = 64;
+    const SLOTS: usize = 96;
 
     #[cfg(feature = "std")]
     type Slot = std::sync::OnceLock<Box<Powers>>;
@@ -319,7 +319,7 @@ impl CrcCombine {
     /// # Panics
     ///
     /// If the parameters mix reflected input with unreflected output or the reverse, which no
-    /// catalogued CRC of a supported width does, or if the width is not 16, 32 or 64;
+    /// catalogued CRC of a supported width does, or if the width is not 5, 8, 16, 31, 32 or 64;
     /// [`CrcCombine::try_new_with_params`] returns the error instead.
     #[inline]
     pub fn new_with_params(params: CrcParams, len: u64) -> Self {
@@ -345,7 +345,7 @@ impl CrcCombine {
     /// [`CrcCombine::try_new_with_params`] without moving the parameters.
     #[inline]
     pub(crate) fn try_from_params(params: &CrcParams, len: u64) -> Result<Self, CrcError> {
-        if !matches!(params.width, 16 | 32 | 64) {
+        if !matches!(params.width, 5 | 8 | 16 | 31 | 32 | 64) {
             return Err(CrcError::UnsupportedWidth(params.width));
         }
         if params.refin != params.refout {

@@ -36,7 +36,7 @@ pub enum CrcTurboError {
     NullPointer = 2,
     /// Invalid key count for CRC parameters
     InvalidKeyCount = 3,
-    /// Unsupported CRC width (must be 16, 32 or 64)
+    /// Unsupported CRC width (must be 5, 8, 16, 31, 32 or 64)
     UnsupportedWidth = 4,
     /// Invalid UTF-8 string
     InvalidUtf8 = 5,
@@ -66,7 +66,9 @@ impl CrcTurboError {
             }
             CrcTurboError::NullPointer => c"Null pointer was passed where non-null required",
             CrcTurboError::InvalidKeyCount => c"Invalid key count for CRC parameters",
-            CrcTurboError::UnsupportedWidth => c"Unsupported CRC width (must be 16, 32 or 64)",
+            CrcTurboError::UnsupportedWidth => {
+                c"Unsupported CRC width (must be 5, 8, 16, 31, 32 or 64)"
+            }
             CrcTurboError::InvalidUtf8 => c"Invalid UTF-8 string",
             CrcTurboError::IoError => c"File I/O error",
             CrcTurboError::StringConversionError => c"Internal string conversion error",
@@ -171,7 +173,7 @@ pub struct CrcTurboDigestHandle(*mut Digest);
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub enum CrcTurboAlgorithm {
-    // CrcCustom works with any supported widths (16, 32, 64)
+    // CrcCustom works with any supported widths (5, 8, 16, 31, 32, 64)
     CrcCustom,
     Crc16Arc,
     Crc16Cdma2000,
@@ -225,6 +227,30 @@ pub enum CrcTurboAlgorithm {
     Crc64Redis,
     Crc64We,
     Crc64Xz,
+    Crc5Usb,
+    Crc5EpcC1G2,
+    Crc5G704,
+    Crc8Smbus,
+    Crc8I4321,
+    Crc8Rohc,
+    Crc8GsmA,
+    Crc8MifareMad,
+    Crc8ICode,
+    Crc8Hitag,
+    Crc8SaeJ1850,
+    Crc8Tech3250,
+    Crc8Opensafety,
+    Crc8Autosar,
+    Crc8MaximDow,
+    Crc8Nrsc5,
+    Crc8Darc,
+    Crc8GsmB,
+    Crc8Lte,
+    Crc8Wcdma,
+    Crc8Cdma2000,
+    Crc8Bluetooth,
+    Crc8DvbS2,
+    Crc31Philips,
 }
 
 // Convert from FFI enum to internal enum
@@ -263,6 +289,30 @@ impl From<CrcTurboAlgorithm> for CrcAlgorithm {
             CrcTurboAlgorithm::Crc16Umts => CrcAlgorithm::Crc16Umts,
             CrcTurboAlgorithm::Crc16Usb => CrcAlgorithm::Crc16Usb,
             CrcTurboAlgorithm::Crc16Xmodem => CrcAlgorithm::Crc16Xmodem,
+            CrcTurboAlgorithm::Crc5Usb => CrcAlgorithm::Crc5Usb,
+            CrcTurboAlgorithm::Crc5EpcC1G2 => CrcAlgorithm::Crc5EpcC1G2,
+            CrcTurboAlgorithm::Crc5G704 => CrcAlgorithm::Crc5G704,
+            CrcTurboAlgorithm::Crc8Smbus => CrcAlgorithm::Crc8Smbus,
+            CrcTurboAlgorithm::Crc8I4321 => CrcAlgorithm::Crc8I4321,
+            CrcTurboAlgorithm::Crc8Rohc => CrcAlgorithm::Crc8Rohc,
+            CrcTurboAlgorithm::Crc8GsmA => CrcAlgorithm::Crc8GsmA,
+            CrcTurboAlgorithm::Crc8MifareMad => CrcAlgorithm::Crc8MifareMad,
+            CrcTurboAlgorithm::Crc8ICode => CrcAlgorithm::Crc8ICode,
+            CrcTurboAlgorithm::Crc8Hitag => CrcAlgorithm::Crc8Hitag,
+            CrcTurboAlgorithm::Crc8SaeJ1850 => CrcAlgorithm::Crc8SaeJ1850,
+            CrcTurboAlgorithm::Crc8Tech3250 => CrcAlgorithm::Crc8Tech3250,
+            CrcTurboAlgorithm::Crc8Opensafety => CrcAlgorithm::Crc8Opensafety,
+            CrcTurboAlgorithm::Crc8Autosar => CrcAlgorithm::Crc8Autosar,
+            CrcTurboAlgorithm::Crc8MaximDow => CrcAlgorithm::Crc8MaximDow,
+            CrcTurboAlgorithm::Crc8Nrsc5 => CrcAlgorithm::Crc8Nrsc5,
+            CrcTurboAlgorithm::Crc8Darc => CrcAlgorithm::Crc8Darc,
+            CrcTurboAlgorithm::Crc8GsmB => CrcAlgorithm::Crc8GsmB,
+            CrcTurboAlgorithm::Crc8Lte => CrcAlgorithm::Crc8Lte,
+            CrcTurboAlgorithm::Crc8Wcdma => CrcAlgorithm::Crc8Wcdma,
+            CrcTurboAlgorithm::Crc8Cdma2000 => CrcAlgorithm::Crc8Cdma2000,
+            CrcTurboAlgorithm::Crc8Bluetooth => CrcAlgorithm::Crc8Bluetooth,
+            CrcTurboAlgorithm::Crc8DvbS2 => CrcAlgorithm::Crc8DvbS2,
+            CrcTurboAlgorithm::Crc31Philips => CrcAlgorithm::Crc31Philips,
             CrcTurboAlgorithm::Crc32Aixm => CrcAlgorithm::Crc32Aixm,
             CrcTurboAlgorithm::Crc32Autosar => CrcAlgorithm::Crc32Autosar,
             CrcTurboAlgorithm::Crc32Base91D => CrcAlgorithm::Crc32Base91D,
@@ -334,14 +384,14 @@ pub struct CrcTurboParams {
 /// Fallible conversion from FFI struct to internal struct
 ///
 /// Rejects a null or misaligned key pointer (`NullPointer`), a key count other than 23 or 25
-/// (`InvalidKeyCount`), a width other than 16, 32 or 64 (`UnsupportedWidth`) and `refin`
+/// (`InvalidKeyCount`), a width other than 5, 8, 16, 31, 32 or 64 (`UnsupportedWidth`) and `refin`
 /// differing from `refout` (`MismatchedReflection`), so that no caller-supplied value reaches a
 /// panic inside the library.
 fn try_params_from_ffi(value: &CrcTurboParams) -> Result<CrcParams, CrcTurboError> {
     if value.keys.is_null() || !value.keys.is_aligned() {
         return Err(CrcTurboError::NullPointer);
     }
-    if !matches!(value.width, 16 | 32 | 64) {
+    if !matches!(value.width, 5 | 8 | 16 | 31 | 32 | 64) {
         return Err(CrcTurboError::UnsupportedWidth);
     }
     if value.refin != value.refout {
@@ -428,6 +478,30 @@ impl From<CrcParams> for CrcTurboParams {
                 CrcAlgorithm::Crc16Umts => CrcTurboAlgorithm::Crc16Umts,
                 CrcAlgorithm::Crc16Usb => CrcTurboAlgorithm::Crc16Usb,
                 CrcAlgorithm::Crc16Xmodem => CrcTurboAlgorithm::Crc16Xmodem,
+                CrcAlgorithm::Crc5Usb => CrcTurboAlgorithm::Crc5Usb,
+                CrcAlgorithm::Crc5EpcC1G2 => CrcTurboAlgorithm::Crc5EpcC1G2,
+                CrcAlgorithm::Crc5G704 => CrcTurboAlgorithm::Crc5G704,
+                CrcAlgorithm::Crc8Smbus => CrcTurboAlgorithm::Crc8Smbus,
+                CrcAlgorithm::Crc8I4321 => CrcTurboAlgorithm::Crc8I4321,
+                CrcAlgorithm::Crc8Rohc => CrcTurboAlgorithm::Crc8Rohc,
+                CrcAlgorithm::Crc8GsmA => CrcTurboAlgorithm::Crc8GsmA,
+                CrcAlgorithm::Crc8MifareMad => CrcTurboAlgorithm::Crc8MifareMad,
+                CrcAlgorithm::Crc8ICode => CrcTurboAlgorithm::Crc8ICode,
+                CrcAlgorithm::Crc8Hitag => CrcTurboAlgorithm::Crc8Hitag,
+                CrcAlgorithm::Crc8SaeJ1850 => CrcTurboAlgorithm::Crc8SaeJ1850,
+                CrcAlgorithm::Crc8Tech3250 => CrcTurboAlgorithm::Crc8Tech3250,
+                CrcAlgorithm::Crc8Opensafety => CrcTurboAlgorithm::Crc8Opensafety,
+                CrcAlgorithm::Crc8Autosar => CrcTurboAlgorithm::Crc8Autosar,
+                CrcAlgorithm::Crc8MaximDow => CrcTurboAlgorithm::Crc8MaximDow,
+                CrcAlgorithm::Crc8Nrsc5 => CrcTurboAlgorithm::Crc8Nrsc5,
+                CrcAlgorithm::Crc8Darc => CrcTurboAlgorithm::Crc8Darc,
+                CrcAlgorithm::Crc8GsmB => CrcTurboAlgorithm::Crc8GsmB,
+                CrcAlgorithm::Crc8Lte => CrcTurboAlgorithm::Crc8Lte,
+                CrcAlgorithm::Crc8Wcdma => CrcTurboAlgorithm::Crc8Wcdma,
+                CrcAlgorithm::Crc8Cdma2000 => CrcTurboAlgorithm::Crc8Cdma2000,
+                CrcAlgorithm::Crc8Bluetooth => CrcTurboAlgorithm::Crc8Bluetooth,
+                CrcAlgorithm::Crc8DvbS2 => CrcTurboAlgorithm::Crc8DvbS2,
+                CrcAlgorithm::Crc31Philips => CrcTurboAlgorithm::Crc31Philips,
                 CrcAlgorithm::Crc32Aixm => CrcTurboAlgorithm::Crc32Aixm,
                 CrcAlgorithm::Crc32Autosar => CrcTurboAlgorithm::Crc32Autosar,
                 CrcAlgorithm::Crc32Base91D => CrcTurboAlgorithm::Crc32Base91D,
@@ -849,7 +923,7 @@ pub extern "C" fn crc_turbo_checksum_combine_with_params(
 
 /// Returns the custom CRC parameters for a given set of Rocksoft CRC parameters
 ///
-/// If width is not 16, 32 or 64, sets error to UnsupportedWidth; if poly has a bit set at or
+/// If width is not 5, 8, 16, 31, 32 or 64, sets error to UnsupportedWidth; if poly has a bit set at or
 /// above bit width, sets error to PolyOutsideWidth; if the library already holds the most key
 /// sets it keeps, sets error to KeyStorageFull. In each of those cases the parameters are
 /// returned without keys, which every _with_params function rejects.
@@ -1162,5 +1236,63 @@ mod tests {
             0
         );
         assert_eq!(crc_turbo_get_last_error(), CrcTurboError::IoError);
+    }
+
+    /// CRC-5, CRC-8 and CRC-31 work through every C entry point: built-in and custom
+    /// checksums, digests, combines, and the width-7 rejection.
+    #[test]
+    fn narrow_widths_work_through_the_c_api() {
+        let data = b"123456789";
+        let ptr = data.as_ptr().cast::<c_char>();
+        let len = data.len();
+
+        for (algorithm, check) in [
+            (CrcTurboAlgorithm::Crc5Usb, 0x19),
+            (CrcTurboAlgorithm::Crc8Smbus, 0xf4),
+            (CrcTurboAlgorithm::Crc31Philips, 0x0ce9_e46c),
+        ] {
+            assert_eq!(crc_turbo_checksum(algorithm, ptr, len), check);
+            let digest = crc_turbo_digest_new(algorithm);
+            assert!(!digest.is_null());
+            crc_turbo_digest_update(digest, ptr, len);
+            assert_eq!(crc_turbo_digest_finalize(digest), check);
+            crc_turbo_digest_free(digest);
+        }
+
+        let head = crc_turbo_checksum(CrcTurboAlgorithm::Crc8Smbus, ptr, 4);
+        let tail = crc_turbo_checksum(CrcTurboAlgorithm::Crc8Smbus, ptr.wrapping_add(4), len - 4);
+        assert_eq!(
+            crc_turbo_checksum_combine(CrcTurboAlgorithm::Crc8Smbus, head, tail, (len - 4) as u64),
+            0xf4
+        );
+
+        let custom = || {
+            crc_turbo_get_custom_params(
+                std::ptr::null(),
+                31,
+                0x04c1_1db7,
+                0x7fff_ffff,
+                false,
+                0x7fff_ffff,
+                0x0ce9_e46c,
+            )
+        };
+        let params = custom();
+        assert_eq!(crc_turbo_get_last_error(), CrcTurboError::Success);
+        assert_eq!(
+            crc_turbo_checksum_with_params(params, ptr, len),
+            0x0ce9_e46c
+        );
+
+        let digest = crc_turbo_digest_new_with_params(custom());
+        assert!(!digest.is_null());
+        crc_turbo_digest_update(digest, ptr, len);
+        assert_eq!(crc_turbo_digest_finalize(digest), 0x0ce9_e46c);
+        crc_turbo_digest_free(digest);
+
+        let bad = crc_turbo_get_custom_params(std::ptr::null(), 7, 0x07, 0, false, 0, 0);
+        assert_eq!(crc_turbo_get_last_error(), CrcTurboError::UnsupportedWidth);
+        assert!(bad.keys.is_null());
+        assert_eq!(bad.key_count, 0);
     }
 }

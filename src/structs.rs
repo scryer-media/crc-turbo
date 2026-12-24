@@ -36,6 +36,24 @@ pub struct Algorithm<W> {
     pub residue: W,
 }
 
+/// CRC-5 width implementation
+#[derive(Clone, Copy)]
+pub struct Width5;
+
+impl CrcWidth for Width5 {
+    const WIDTH: u32 = 5;
+    type Value = u8;
+}
+
+/// CRC-8 width implementation
+#[derive(Clone, Copy)]
+pub struct Width8;
+
+impl CrcWidth for Width8 {
+    const WIDTH: u32 = 8;
+    type Value = u8;
+}
+
 /// CRC-16 width implementation
 #[derive(Clone, Copy)]
 pub struct Width16;
@@ -43,6 +61,15 @@ pub struct Width16;
 impl CrcWidth for Width16 {
     const WIDTH: u32 = 16;
     type Value = u16;
+}
+
+/// CRC-31 width implementation
+#[derive(Clone, Copy)]
+pub struct Width31;
+
+impl CrcWidth for Width31 {
+    const WIDTH: u32 = 31;
+    type Value = u32;
 }
 
 /// CRC-32 width implementation
@@ -94,7 +121,7 @@ impl CrcParams {
     ///
     /// # Panics
     ///
-    /// If `width` is not 16, 32 or 64, or `poly` has a bit set at or above bit `width`;
+    /// If `width` is not 5, 8, 16, 31, 32 or 64, or `poly` has a bit set at or above bit `width`;
     /// [`CrcParams::try_new`] returns the error instead.
     pub fn new(
         name: &'static str,
@@ -112,7 +139,7 @@ impl CrcParams {
     }
 
     /// [`CrcParams::new`] that returns an error instead of panicking:
-    /// [`CrcError::UnsupportedWidth`] for a width other than 16, 32 or 64, and
+    /// [`CrcError::UnsupportedWidth`] for a width other than 5, 8, 16, 31, 32 or 64, and
     /// [`CrcError::PolyOutsideWidth`] for a polynomial with a bit set at or above bit `width`
     /// (the implicit top bit is not written).
     ///
@@ -125,8 +152,8 @@ impl CrcParams {
     ///     .expect("a supported width");
     /// assert_eq!(checksum_with_params(params, b"123456789"), 0xcbf43926);
     ///
-    /// let error = CrcParams::try_new("CRC-8/CUSTOM", 8, 0x07, 0, false, 0, 0xf4).unwrap_err();
-    /// assert_eq!(error, CrcError::UnsupportedWidth(8));
+    /// let error = CrcParams::try_new("CRC-7/CUSTOM", 7, 0x07, 0, false, 0, 0).unwrap_err();
+    /// assert_eq!(error, CrcError::UnsupportedWidth(7));
     ///
     /// let error = CrcParams::try_new("CRC-16/CUSTOM", 16, 0x1_1021, 0, false, 0, 0).unwrap_err();
     /// assert_eq!(error, CrcError::PolyOutsideWidth { width: 16, poly: 0x1_1021 });
@@ -141,7 +168,7 @@ impl CrcParams {
         check: u64,
     ) -> Result<Self, CrcError> {
         // Checked before the keys are generated, which the generator cannot do for another width.
-        if !matches!(width, 16 | 32 | 64) {
+        if !matches!(width, 5 | 8 | 16 | 31 | 32 | 64) {
             return Err(CrcError::UnsupportedWidth(width));
         }
         // A value with bits above the width is not a polynomial of that width; the tiers would
@@ -203,7 +230,10 @@ impl CrcParams {
 pub(crate) fn initial_state(width: u8, init: u64, reflected: bool) -> u64 {
     match (reflected, width) {
         (false, _) => init,
+        (true, 5) => ((init as u8).reverse_bits() >> 3) as u64,
+        (true, 8) => (init as u8).reverse_bits() as u64,
         (true, 16) => (init as u16).reverse_bits() as u64,
+        (true, 31) => ((init as u32).reverse_bits() >> 1) as u64,
         (true, 32) => (init as u32).reverse_bits() as u64,
         (true, _) => init.reverse_bits(),
     }
@@ -238,6 +268,17 @@ mod initial_state_tests {
         // The forward form starts from init as given.
         assert_eq!(initial_state(32, 0x12345678, false), 0x12345678);
         assert_eq!(initial_state(32, 0x12345678, true), 0x1e6a2c48);
+    }
+
+    #[test]
+    fn a_reflected_narrow_init_is_reversed_within_its_width() {
+        assert_eq!(initial_state(5, 0x01, true), 0x10);
+        assert_eq!(initial_state(5, 0x1f, true), 0x1f);
+        assert_eq!(initial_state(8, 0x01, true), 0x80);
+        assert_eq!(initial_state(31, 0x4000_0000, true), 0x01);
+        assert_eq!(initial_state(31, 0x7fff_ffff, true), 0x7fff_ffff);
+        assert_eq!(initial_state(5, 0x01, false), 0x01);
+        assert_eq!(initial_state(31, 0x4000_0000, false), 0x4000_0000);
     }
 
     #[test]

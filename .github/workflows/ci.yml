@@ -275,10 +275,15 @@ jobs:
   # and /proc/self/auxv that say so. The musl target links statically with the
   # linker rustup ships, which leaves the runner without a 32-bit C toolchain
   # or C library to install.
+  # Under QEMU, so the suite with std and the builds without it run on a machine each.
   test-arm-linux:
-    name: test-armv7-unknown-linux-musleabihf
+    name: test-armv7-unknown-linux-musleabihf-${{ matrix.suite }}
     runs-on: ubuntu-26.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [std, no-std]
     env:
       TARGET: armv7-unknown-linux-musleabihf
       CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUSTFLAGS: -C linker-flavor=ld.lld -C linker=rust-lld -C link-self-contained=yes
@@ -297,16 +302,21 @@ jobs:
       - name: Which tier this target gets
         run: cargo run --locked --features cli --bin arch-check --target "$TARGET"
       - name: Test
+        if: matrix.suite == 'std'
         run: cargo test --locked --all-features --lib --bins --tests --target "$TARGET" --no-fail-fast
       # Without std the tier comes from /proc/self/auxv.
       - name: Test without std
+        if: matrix.suite == 'no-std'
         run: cargo test --locked --no-default-features --lib --target "$TARGET" --no-fail-fast
       - name: Test alloc without std
+        if: matrix.suite == 'no-std'
         run: cargo test --locked --no-default-features --features alloc --lib --target "$TARGET" --no-fail-fast
       # With the getauxval feature it comes from the C library.
       - name: Test getauxval without std
+        if: matrix.suite == 'no-std'
         run: cargo test --locked --no-default-features --features getauxval --lib --target "$TARGET" --no-fail-fast
       - name: Integration tests without std
+        if: matrix.suite == 'no-std'
         run: cargo test --locked --no-default-features --features alloc --test assume_cpu_features --test no_alloc_tests --test no_std_tests --target "$TARGET"
 
   test-x86-windows:
@@ -364,23 +374,35 @@ jobs:
   # reads, so the features are enabled at build time, which is where
   # `is_aarch64_feature_detected!` looks first. Miri has no EOR3, so under
   # `cfg(miri)` the SHA3 kernels take two EORs in its place.
+  # Miri is the slowest lane by far, so each platform's tests are split by name over several
+  # machines. Every test runs in exactly one part.
   miri:
-    name: miri-${{ matrix.platform }}
+    name: miri-${{ matrix.platform }}-${{ matrix.part }}of${{ matrix.parts }}
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
+        platform: [x86_64, aarch64]
+        part: [1, 2, 3, 4, 5, 6]
         include:
           - platform: x86_64
             target: x86_64-unknown-linux-gnu
             rustflags: ""
+            parts: 4
           - platform: aarch64
             target: aarch64-unknown-linux-gnu
             rustflags: "-C target-feature=+crc,+aes,+sha3"
+            parts: 6
+        exclude:
+          - platform: x86_64
+            part: 5
+          - platform: x86_64
+            part: 6
     env:
       TARGET: ${{ matrix.target }}
       RUSTFLAGS: ${{ matrix.rustflags }}
+      PARTITION: hash:${{ matrix.part }}/${{ matrix.parts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -395,7 +417,7 @@ jobs:
       - name: Set up Miri
         run: cargo "+$NIGHTLY_TOOLCHAIN" miri setup --target "$TARGET"
       - name: Miri
-        run: cargo "+$NIGHTLY_TOOLCHAIN" miri nextest run --locked --all-features --target "$TARGET" -j "$(nproc)"
+        run: cargo "+$NIGHTLY_TOOLCHAIN" miri nextest run --locked --all-features --target "$TARGET" -j "$(nproc)" --partition "$PARTITION"
 
   no-std:
     name: no-std-${{ matrix.target }}
@@ -501,6 +523,18 @@ jobs:
           echo "CRC-64/NVME module: $size bytes"
           test "$size" -le 65536
           node check.mjs "$wasm"
+      - name: Module size, one algorithm, no LTO, simd128
+        if: matrix.target == 'wasm32-unknown-unknown'
+        working-directory: wasm-size
+        env:
+          RUSTFLAGS: -C target-feature=+simd128
+        run: |
+          cargo build --locked --release --target wasm32-unknown-unknown
+          wasm=target/wasm32-unknown-unknown/release/crc_turbo_wasm_size.wasm
+          size=$(stat -c %s "$wasm")
+          echo "CRC-64/NVME module with simd128: $size bytes"
+          test "$size" -le 65536
+          node check.mjs "$wasm"
 
   # The test suite compiled for WebAssembly and run there: WASI 0.1 and 0.2
   # under wasmtime, Emscripten under Node. WebAssembly has no CRC instructions,
@@ -531,6 +565,7 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: ${{ matrix.target }}
+          components: clippy
       - name: Set up wasmtime
         if: matrix.target != 'wasm32-unknown-emscripten'
         uses: bytecodealliance/actions/wasmtime/setup@9152e710e9f7182e4c29ad218e4f335a7b203613 # v1.1.3
@@ -598,6 +633,18 @@ jobs:
           fi
       - name: Test custom parameters without alloc
         run: cargo test --locked --target "$TARGET" --no-default-features --test no_alloc_tests
+      # The 128-bit reduction in front of the software path, which a build
+      # has only when it enables simd128. Emscripten sets its own RUSTFLAGS.
+      - name: Library tests with simd128
+        if: matrix.target != 'wasm32-unknown-emscripten'
+        env:
+          RUSTFLAGS: -C target-feature=+simd128
+        run: cargo test --locked --target "$TARGET" --lib --no-fail-fast
+      - name: Clippy with simd128
+        if: matrix.target == 'wasm32-wasip1'
+        env:
+          RUSTFLAGS: -C target-feature=+simd128
+        run: cargo clippy --locked --lib --target "$TARGET" -- -D warnings
 
   # A short run of every target on both architectures with accelerated tiers.
   # A crash fails the lane; the input is kept as an artifact.
