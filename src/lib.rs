@@ -1907,6 +1907,29 @@ fn get_calculator_params(algorithm: CrcAlgorithm) -> (CalculatorFn, CrcParams) {
     }
 }
 
+/// Returns the [`CrcParams`] for the given algorithm.
+///
+/// This is useful for retrieving metadata such as width, polynomial, etc.
+///
+/// # Panics
+///
+/// For the `Custom` algorithms, which carry no parameters; [`CrcParams::new`] builds custom
+/// parameters instead.
+#[inline]
+pub fn params_for_algorithm(algorithm: CrcAlgorithm) -> CrcParams {
+    get_calculator_params(algorithm).1
+}
+
+/// Returns the CRC width in bits for the given algorithm.
+///
+/// # Panics
+///
+/// For the `Custom` algorithms; see [`params_for_algorithm`].
+#[inline]
+pub fn width_for_algorithm(algorithm: CrcAlgorithm) -> u8 {
+    params_for_algorithm(algorithm).width
+}
+
 /// Calculates the CRC-32/ISCSI (commonly called "crc32c" in many, but not all, implementations)
 /// checksum.
 ///
@@ -2108,6 +2131,24 @@ mod lib {
                 config.checksum_with_reference(TEST_CHECK_STRING)
             );
         }
+    }
+
+    #[test]
+    fn test_width_and_params_for_algorithm() {
+        assert_eq!(width_for_algorithm(CrcAlgorithm::Crc5Usb), 5);
+        assert_eq!(width_for_algorithm(CrcAlgorithm::Crc8Smbus), 8);
+        assert_eq!(width_for_algorithm(CrcAlgorithm::Crc16Arc), 16);
+        assert_eq!(width_for_algorithm(CrcAlgorithm::Crc31Philips), 31);
+        assert_eq!(width_for_algorithm(CrcAlgorithm::Crc32IsoHdlc), 32);
+        assert_eq!(width_for_algorithm(CrcAlgorithm::Crc64Nvme), 64);
+
+        let iso_hdlc = params_for_algorithm(CrcAlgorithm::Crc32IsoHdlc);
+        assert_eq!(iso_hdlc.width, 32);
+        assert_eq!(iso_hdlc.poly, 0x04c11db7);
+        assert_eq!(iso_hdlc.check, 0xcbf43926);
+        let nvme = params_for_algorithm(CrcAlgorithm::Crc64Nvme);
+        assert_eq!(nvme.width, 64);
+        assert_eq!(nvme.check, crate::crc64::consts::CRC64_NVME.check);
     }
 
     #[test]

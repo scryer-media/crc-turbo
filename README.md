@@ -73,7 +73,7 @@ libraries](#cc-compatible-library) are built from `capi/`: `cargo build --releas
 
 There are some command-line tools available:
 
-- `checksum` calculates CRC checksums from the supplied string or file
+- `checksum` calculates CRC checksums from the supplied string or file, as padded hex (default), decimal, or base64
 - `get-custom-params` generates the custom CRC parameters for the supplied Rocksoft model values
 - `arch-check` checks the current architecture's hardware acceleration features (primarily for debugging)
 
