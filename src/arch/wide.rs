@@ -664,6 +664,9 @@ mod tests {
         rng().fill(&mut data[..]);
 
         let mut covered = vec![0; GENERATORS.len()];
+        // Miri takes each generator once in each bit order it has: the reduction is the same code
+        // for every algorithm of a generator, and Miri runs it thousands of times slower.
+        let mut orders = vec![[false; 2]; GENERATORS.len()];
         for config in TEST_ALL_CONFIGS {
             let params = config.get_params();
             let Some(generator) = GENERATORS
@@ -672,6 +675,10 @@ mod tests {
             else {
                 continue;
             };
+            if cfg!(miri) && core::mem::replace(&mut orders[generator][params.refin as usize], true)
+            {
+                continue;
+            }
             let init = config.get_init_algorithm();
             let carried = tables(init, &data[CARRY..CARRY + 7], params);
 
@@ -828,8 +835,9 @@ mod tests {
         }
     }
 
-    /// Every generator `sparse` lists and every algorithm of the catalogue is in the table, the tiers of each are in order, each is
-    /// selected from its own shortest input, and the constants derived from the table cover them.
+    /// Every generator `sparse` lists and every algorithm of the catalogue is in the table, the
+    /// tiers of each are in order, each is selected from its own shortest input, and the constants
+    /// derived from the table cover them.
     #[test]
     fn test_tiers_are_consistent() {
         for &(width, poly) in sparse::GENERATORS {
@@ -883,6 +891,10 @@ mod tests {
     /// Every multiple in the table is one, and each short enough for the exhaustive search is the
     /// one that search returns.
     #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "polynomial arithmetic and a search, with no unsafe code"
+    )]
     fn test_offsets_are_multiples() {
         for &(width, poly, lists) in GENERATORS {
             for list in lists {
