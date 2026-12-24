@@ -23,9 +23,18 @@
 //! push onto them and are left for the caller, with the bytes after the last whole vector, to
 //! finish from a zero state.
 //!
-//! The offsets are those of [`crate::arch::sparse`]; the scales, and the length each runs from, are
-//! in the table at the end of this file. Only WebAssembly with `simd128` dispatches here. The tests
-//! run every reduction on every target, on pairs of 64-bit words where there is no `simd128`.
+//! Most offsets are those of [`crate::arch::sparse`]. A generator that module does not reduce has
+//! its multiple in the table at the end of this file: the CRC-5, CRC-8 and CRC-31 generators, whose
+//! multiples [`crate::generate::sparse_multiple`] finds, and the CRC-64/NVME generator, which has
+//! none that short and takes one of eight terms and degree 1852 from
+//! [`crate::generate::sparse_multiple_wide`]. A far distance costs a vector no more than a near
+//! one, so a multiple of high degree only raises the shortest input worth reducing.
+//!
+//! The table gives each multiple the scales it runs at and the length each runs from. What one
+//! reduction leaves can be long enough for another of the same generator, at a smaller scale, and
+//! then that runs on it before the caller finishes the rest. Only WebAssembly with `simd128`
+//! dispatches here. The tests run every reduction on every target, on pairs of 64-bit words where
+//! there is no `simd128`.
 
 #![cfg_attr(
     not(all(target_family = "wasm", target_feature = "simd128")),
@@ -104,65 +113,136 @@ mod vector {
 
 use vector::Vector;
 
+/// Where a reduction leaves its tail. Only the bytes it reports are initialized.
+pub(crate) type TailBuffer = MaybeUninit<[u8; TAIL_MAX]>;
+
 /// Reduces all but the last vectors of the input onto them, writing those vectors and the bytes
-/// after them into the tail buffer and returning their length. The arguments are the state, the
-/// CRC width, whether the CRC is reflected, the input and the tail buffer. The input must be at
-/// least 16 bytes longer than the furthest distance rounded up to a whole vector; the function
-/// panics on a shorter one.
-pub(crate) type Reduce = fn(u64, u8, bool, &[u8], &mut [u8; TAIL_MAX]) -> usize;
+/// after them to the start of the tail buffer and returning their length, at most `TAIL_MAX`. The
+/// arguments are the state, the CRC width, whether the CRC is reflected, the input and the tail
+/// buffer. The input must be at least 16 bytes longer than the furthest distance rounded up to a
+/// whole vector; the function panics on a shorter one.
+pub(crate) type Reduce = fn(u64, u8, bool, &[u8], &mut TailBuffer) -> usize;
 
 /// A reduction at one scale, and the shortest input to run it on.
 #[derive(Clone, Copy)]
 pub(crate) struct Wide {
-    pub(crate) reduce: Reduce,
-    pub(crate) min_len: usize,
+    reduce: Reduce,
+    min_len: usize,
+    /// The bytes of whole vectors it leaves.
+    keep: usize,
     /// The scale, for the tests.
     #[cfg(test)]
     scale: usize,
 }
 
-/// The reductions of one generator: none, one, or two at different scales.
+/// One sparse multiple of a generator and the tiers that run it.
+struct List {
+    tiers: &'static [Wide],
+    #[cfg(test)]
+    offsets: &'static [u32],
+    /// The reduction at scales 1, 2 and 4, whether or not a tier uses it.
+    #[cfg(test)]
+    at: [Reduce; 3],
+}
+
+/// The most tiers a generator has, over all its multiples.
+const MAX_TIERS: usize = 4;
+
+/// The reductions of one generator, shortest input first.
 #[derive(Clone, Copy)]
 pub(crate) struct Tiers {
-    /// The reduction for the shorter inputs, or for all of them when it is the only one.
-    short: Option<Wide>,
-    /// The reduction for the longer inputs, where there are two.
-    long: Option<Wide>,
+    tiers: [Option<Wide>; MAX_TIERS],
+}
+
+/// The two buffers the tiers of one update leave their tails in, by turns.
+pub(crate) struct Tail([TailBuffer; 2]);
+
+impl Tail {
+    #[inline(always)]
+    pub(crate) const fn new() -> Self {
+        Self([MaybeUninit::uninit(); 2])
+    }
 }
 
 impl Tiers {
     pub(crate) const NONE: Self = Self {
-        short: None,
-        long: None,
+        tiers: [None; MAX_TIERS],
     };
 
-    const fn new(list: &[Wide]) -> Self {
-        match list {
-            [short] => Self {
-                short: Some(*short),
-                long: None,
-            },
-            [short, long] => {
-                assert!(
-                    short.min_len < long.min_len,
-                    "tiers are listed shortest input first"
-                );
-                Self {
-                    short: Some(*short),
-                    long: Some(*long),
-                }
+    const fn new(lists: &[List]) -> Self {
+        let mut tiers = [None; MAX_TIERS];
+        let (mut count, mut last) = (0, 0);
+        let mut i = 0;
+        while i < lists.len() {
+            let mut j = 0;
+            while j < lists[i].tiers.len() {
+                let tier = lists[i].tiers[j];
+                assert!(count < MAX_TIERS, "a generator has at most four tiers");
+                assert!(tier.min_len > last, "tiers are listed shortest input first");
+                // What a tier leaves is shorter than any input it takes, so a chain of tiers ends.
+                assert!(tier.min_len >= tier.keep + 16);
+                last = tier.min_len;
+                tiers[count] = Some(tier);
+                count += 1;
+                j += 1;
             }
-            _ => panic!("a generator has one or two tiers"),
+            i += 1;
+        }
+        assert!(count > 0, "a generator in the table has a tier");
+        Self { tiers }
+    }
+
+    /// The shortest input any tier takes.
+    const fn min_len(self) -> usize {
+        match self.tiers[0] {
+            Some(tier) => tier.min_len,
+            None => usize::MAX,
         }
     }
 
-    /// The reduction to run on an input of `len` bytes, if any.
+    /// The reduction to run on an input of `len` bytes, if any: the last tier that takes it.
     #[inline(always)]
     pub(crate) const fn select(self, len: usize) -> Option<Wide> {
-        match (self.long, self.short) {
-            (Some(long), _) if len >= long.min_len => Some(long),
-            (_, Some(short)) if len >= short.min_len => Some(short),
-            _ => None,
+        let mut i = MAX_TIERS;
+        while i > 0 {
+            i -= 1;
+            if let Some(tier) = self.tiers[i] {
+                if len >= tier.min_len {
+                    return Some(tier);
+                }
+            }
+        }
+        None
+    }
+
+    /// Runs the tier for the input, then a tier on what that left for as long as one takes it, and
+    /// returns what the last one left, to finish from a zero state. `None`, with nothing done,
+    /// when no tier takes the input.
+    #[inline(always)]
+    pub(crate) fn reduce<'a>(
+        self,
+        state: u64,
+        width: u8,
+        reflected: bool,
+        bytes: &[u8],
+        tail: &'a mut Tail,
+    ) -> Option<&'a [u8]> {
+        let first = self.select(bytes.len())?;
+        let [mut filled, mut spare] = tail.0.each_mut();
+        let mut len = (first.reduce)(state, width, reflected, bytes, filled);
+        loop {
+            assert!(len <= TAIL_MAX);
+            // SAFETY: every `Reduce` is one of this module's reductions, which initialize the bytes
+            // they report, and `len` is inside the buffer. The slice is last used before `filled`
+            // is written again: it is either returned, or read by the next reduction, which writes
+            // to the other buffer.
+            let left = unsafe { core::slice::from_raw_parts(filled.as_ptr().cast::<u8>(), len) };
+            // A tier leaves less than its own shortest input, so each turn is shorter and this ends.
+            let Some(next) = self.select(len) else {
+                return Some(left);
+            };
+            len = (next.reduce)(0, width, reflected, left, spare);
+            core::mem::swap(&mut filled, &mut spare);
         }
     }
 }
@@ -244,7 +324,7 @@ unsafe fn reduce<const K: usize, const KEEP: usize, const LEN: usize>(
     width: u8,
     reflected: bool,
     bytes: &[u8],
-    tail: &mut [u8; TAIL_MAX],
+    tail: &mut TailBuffer,
 ) -> usize {
     const {
         assert!(KEEP >= 16 && KEEP.is_multiple_of(16) && LEN.is_multiple_of(16));
@@ -307,22 +387,26 @@ unsafe fn reduce<const K: usize, const KEEP: usize, const LEN: usize>(
     // The pending vectors collect only from reduced ones: zeros stand after the history.
     // SAFETY: 2 * KEEP <= LEN.
     unsafe { scratch.add(KEEP).write_bytes(0, KEEP) };
-    let (out, _) = tail.as_chunks_mut::<16>();
-    debug_assert!(pending.len() == KEEP / 16 && out.len() >= pending.len());
-    for (i, (vector, out)) in pending.iter().zip(out).enumerate() {
+    let out = tail.as_mut_ptr().cast::<u8>();
+    debug_assert!(pending.len() == KEEP / 16);
+    for (i, vector) in pending.iter().enumerate() {
         // SAFETY: `pending` has KEEP / 16 vectors, so i * 16 + KEEP < 2 * KEEP and the window is
-        // inside the initialized 2 * KEEP bytes. The caller vouches for the distances. The store is
-        // to a 16-byte array.
+        // inside the initialized 2 * KEEP bytes. The caller vouches for the distances. The store
+        // ends at most KEEP bytes into the tail buffer, which holds KEEP + 15.
         unsafe {
-            gather::<K, KEEP>(vector, scratch.add(i * 16), &distances).store(out.as_mut_ptr());
+            gather::<K, KEEP>(vector, scratch.add(i * 16), &distances).store(out.add(i * 16));
         }
     }
-    let len = KEEP + partial.len();
-    tail[KEEP..len].copy_from_slice(partial);
-    len
+    // SAFETY: fewer than 16 bytes after the first KEEP, in a buffer of at least KEEP + 15; the
+    // input and the tail buffer are different objects.
+    unsafe {
+        out.add(KEEP)
+            .copy_from_nonoverlapping(partial.as_ptr(), partial.len())
+    };
+    KEEP + partial.len()
 }
 
-/// The out-of-line reduction at one scale of the generator whose module this expands in.
+/// The out-of-line reduction at one scale of the multiple whose block this expands in.
 macro_rules! reduction {
     ($name:ident, $scale:literal) => {
         #[inline(never)]
@@ -331,7 +415,7 @@ macro_rules! reduction {
             width: u8,
             reflected: bool,
             bytes: &[u8],
-            tail: &mut [u8; TAIL_MAX],
+            tail: &mut TailBuffer,
         ) -> usize {
             const K: usize = OFFSETS.len();
             const DISTANCES: [usize; K] = distances(OFFSETS, $scale);
@@ -344,40 +428,57 @@ macro_rules! reduction {
     };
 }
 
+/// The offsets of a line of the table: `sparse`'s, or the line's own.
+macro_rules! list_offsets {
+    (sparse, $width:literal, $poly:literal) => {
+        sparse::offsets($width, $poly)
+    };
+    ([$($d:literal),+], $width:literal, $poly:literal) => {
+        &[$($d),+]
+    };
+}
+
 macro_rules! tiers {
-    ($($width:literal, $poly:literal => $name:ident [$(($scale:literal, $min_len:expr)),+];)+) => {
+    ($($width:literal, $poly:literal => $name:ident {
+        $($source:tt: [$(($scale:literal, $min_len:expr)),+]),+
+    })+) => {
         $(
             mod $name {
                 use super::*;
 
-                pub(super) const OFFSETS: &[u32] = sparse::offsets($width, $poly);
+                pub(super) const LISTS: &[List] = &[$({
+                    const OFFSETS: &[u32] = list_offsets!($source, $width, $poly);
 
-                reduction!(x1, 1);
-                reduction!(x2, 2);
-                reduction!(x4, 4);
+                    reduction!(x1, 1);
+                    reduction!(x2, 2);
+                    reduction!(x4, 4);
 
-                /// This generator's reduction at a scale.
-                pub(super) const fn at_scale(scale: usize) -> Reduce {
-                    match scale {
-                        1 => x1,
-                        2 => x2,
-                        4 => x4,
-                        _ => panic!("the scale is 1, 2 or 4"),
+                    const fn at_scale(scale: usize) -> Reduce {
+                        match scale {
+                            1 => x1,
+                            2 => x2,
+                            4 => x4,
+                            _ => panic!("the scale is 1, 2 or 4"),
+                        }
                     }
-                }
 
-                const LIST: &[Wide] = &[$({
-                    assert!($min_len >= keep(OFFSETS, $scale) + 16);
-                    Wide {
+                    const TIERS: &[Wide] = &[$(Wide {
                         reduce: at_scale($scale),
                         min_len: $min_len,
+                        keep: keep(OFFSETS, $scale),
                         #[cfg(test)]
                         scale: $scale,
+                    }),+];
+
+                    List {
+                        tiers: TIERS,
+                        #[cfg(test)]
+                        offsets: OFFSETS,
+                        #[cfg(test)]
+                        at: [x1, x2, x4],
                     }
                 }),+];
-                pub(super) const TIERS: Tiers = Tiers::new(LIST);
-                /// The shortest input this generator reduces.
-                pub(super) const MIN_LEN: usize = LIST[0].min_len;
+                pub(super) const TIERS: Tiers = Tiers::new(LISTS);
             }
         )+
 
@@ -394,80 +495,94 @@ macro_rules! tiers {
         pub(crate) const MIN_LEN: usize = {
             let mut min = usize::MAX;
             $(
-                if $name::MIN_LEN < min {
-                    min = $name::MIN_LEN;
+                if $name::TIERS.min_len() < min {
+                    min = $name::TIERS.min_len();
                 }
             )+
             min
         };
 
-        /// The longest tail of any tier in the table.
+        /// The longest tail of any tier in the table. From the offsets alone: the type of a
+        /// reduction depends on this.
         const TABLE_TAIL_MAX: usize = {
             let mut max = 0;
+            $($($(
+                if keep(list_offsets!($source, $width, $poly), $scale) + 15 > max {
+                    max = keep(list_offsets!($source, $width, $poly), $scale) + 15;
+                }
+            )+)+)+
+            max
+        };
+
+        /// The longest tail at the largest scale, which the tests force on every multiple.
+        #[cfg(test)]
+        const FORCED_TAIL_MAX: usize = {
+            let mut max = 0;
             $($(
-                if keep($name::OFFSETS, $scale) + 15 > max {
-                    max = keep($name::OFFSETS, $scale) + 15;
+                if keep(list_offsets!($source, $width, $poly), 4) + 15 > max {
+                    max = keep(list_offsets!($source, $width, $poly), 4) + 15;
                 }
             )+)+
             max
         };
 
-        /// The longest tail at the largest scale, which the tests force on every generator.
-        const FORCED_TAIL_MAX: usize = {
-            let mut max = 0;
-            $(
-                if keep($name::OFFSETS, 4) + 15 > max {
-                    max = keep($name::OFFSETS, 4) + 15;
-                }
-            )+
-            max
-        };
-
-        /// A generator's offsets and its reduction at a scale, whether or not the table has that
-        /// scale, for the tests.
+        /// Every generator in the table with its multiples, for the tests.
         #[cfg(test)]
-        fn forced(width: u8, poly: u64, scale: usize) -> Option<(&'static [u32], Reduce)> {
-            match (width, poly) {
-                $(($width, $poly) => Some(($name::OFFSETS, $name::at_scale(scale))),)+
-                _ => None,
-            }
-        }
+        const GENERATORS: &[(u8, u64, &[List])] = &[$(($width, $poly, $name::LISTS)),+];
     };
 }
 
-/// Bytes the tail buffer can hold: the whole vectors the furthest distance spans, plus a partial
-/// one.
-pub(crate) const TAIL_MAX: usize = if cfg!(test) {
-    FORCED_TAIL_MAX
-} else {
-    TABLE_TAIL_MAX
-};
+/// Bytes a tail buffer holds: the whole vectors the furthest distance spans, plus a partial one.
+#[cfg(not(test))]
+pub(crate) const TAIL_MAX: usize = TABLE_TAIL_MAX;
 
-// The tiers of each generator, one line each: `(scale, min_len)` runs the reduction at that scale (1,
-// 2 or 4) on inputs of at least `min_len` bytes. With two tiers the one for shorter inputs comes first
-// and the second takes over from its own `min_len`. The offsets are `sparse`'s.
+/// Bytes a tail buffer holds in the tests, which force the largest scale on every multiple.
+#[cfg(test)]
+pub(crate) const TAIL_MAX: usize = FORCED_TAIL_MAX;
+
+// One generator each: its sparse multiples, and for each the tiers `(scale, min_len)` that run it
+// at that scale (1, 2 or 4) on inputs of at least `min_len` bytes. `sparse` names the multiple
+// `arch::sparse` lists for the generator; a list of offsets is a multiple used here alone. Over a
+// generator's multiples the tiers are in order of `min_len`, and a longer input takes the last
+// tier it reaches. What a tier leaves goes to a tier before it when that takes it.
 tiers! {
-    16, 0x0589 => crc16_0589 [(2, 8192)];
-    16, 0x080b => crc16_080b [(2, 2048), (4, 16384)];
-    16, 0x1021 => crc16_1021 [(2, 2048), (4, 16384)];
-    16, 0x1dcf => crc16_1dcf [(2, 2048), (4, 16384)];
-    16, 0x3d65 => crc16_3d65 [(2, 8192)];
-    16, 0x5935 => crc16_5935 [(2, 8192)];
-    16, 0x6f63 => crc16_6f63 [(2, 8192)];
-    16, 0x755b => crc16_755b [(2, 2048), (4, 16384)];
-    16, 0x8005 => crc16_8005 [(2, 2048), (4, 16384)];
-    16, 0x8bb7 => crc16_8bb7 [(2, 2048), (4, 16384)];
-    16, 0xa097 => crc16_a097 [(2, 2048), (4, 16384)];
-    16, 0xc867 => crc16_c867 [(2, 2048), (4, 16384)];
-    32, 0x000000af => crc32_000000af [(2, 2048), (4, 16384)];
-    32, 0x04c11db7 => crc32_04c11db7 [(2, 2048), (4, 65536)];
-    32, 0x1edc6f41 => crc32_1edc6f41 [(2, 2048), (4, 16384)];
-    32, 0x741b8cd7 => crc32_741b8cd7 [(2, 2048), (4, 16384)];
-    32, 0x8001801b => crc32_8001801b [(2, 2048), (4, 16384)];
-    32, 0x814141ab => crc32_814141ab [(2, 2048)];
-    32, 0xa833982b => crc32_a833982b [(2, 2048)];
-    32, 0xf4acfb13 => crc32_f4acfb13 [(2, 2048), (4, 16384)];
-    64, 0x000000000000001b => crc64_1b [(2, 2048), (4, 65536)];
+    5, 0x05 => crc5_05 { [93]: [(1, 512), (4, 4096)] }
+    5, 0x09 => crc5_09 { [93]: [(1, 512), (4, 4096)] }
+    5, 0x15 => crc5_15 { [75]: [(1, 512), (4, 4096)] }
+    8, 0x07 => crc8_07 { [127]: [(1, 512), (4, 4096)] }
+    8, 0x1d => crc8_1d { [255]: [(1, 512), (4, 4096)] }
+    8, 0x2f => crc8_2f { [127]: [(1, 512), (4, 4096)] }
+    8, 0x31 => crc8_31 { [127]: [(1, 512), (4, 4096)] }
+    8, 0x39 => crc8_39 { [68]: [(1, 512), (4, 4096)] }
+    8, 0x49 => crc8_49 { [105]: [(1, 512), (4, 4096)] }
+    8, 0x9b => crc8_9b { [127]: [(1, 512), (4, 4096)] }
+    8, 0xa7 => crc8_a7 { [127]: [(1, 512), (4, 4096)] }
+    8, 0xd5 => crc8_d5 { [93]: [(1, 512), (4, 4096)] }
+    16, 0x0589 => crc16_0589 { sparse: [(2, 8192)] }
+    16, 0x080b => crc16_080b { sparse: [(2, 2048), (4, 16384)] }
+    16, 0x1021 => crc16_1021 { sparse: [(2, 2048), (4, 16384)] }
+    16, 0x1dcf => crc16_1dcf { sparse: [(2, 2048), (4, 16384)] }
+    16, 0x3d65 => crc16_3d65 { sparse: [(2, 8192)] }
+    16, 0x5935 => crc16_5935 { sparse: [(2, 8192)] }
+    16, 0x6f63 => crc16_6f63 { sparse: [(2, 8192)] }
+    16, 0x755b => crc16_755b { sparse: [(2, 2048), (4, 16384)] }
+    16, 0x8005 => crc16_8005 { sparse: [(2, 2048), (4, 16384)] }
+    16, 0x8bb7 => crc16_8bb7 { sparse: [(2, 2048), (4, 16384)] }
+    16, 0xa097 => crc16_a097 { sparse: [(2, 2048), (4, 16384)] }
+    16, 0xc867 => crc16_c867 { sparse: [(2, 2048), (4, 16384)] }
+    31, 0x04c11db7 => crc31_04c11db7 { [78, 153, 241, 247, 258]: [(1, 1024), (2, 4096), (4, 16384)] }
+    32, 0x000000af => crc32_000000af { sparse: [(2, 2048), (4, 16384)] }
+    32, 0x04c11db7 => crc32_04c11db7 { sparse: [(2, 2048), (4, 65536)] }
+    32, 0x1edc6f41 => crc32_1edc6f41 { sparse: [(2, 2048), (4, 16384)] }
+    32, 0x741b8cd7 => crc32_741b8cd7 { sparse: [(2, 2048), (4, 16384)] }
+    32, 0x8001801b => crc32_8001801b { sparse: [(2, 2048), (4, 16384)] }
+    32, 0x814141ab => crc32_814141ab { sparse: [(2, 2048)] }
+    32, 0xa833982b => crc32_a833982b { sparse: [(2, 2048)] }
+    32, 0xf4acfb13 => crc32_f4acfb13 { sparse: [(2, 2048), (4, 16384)] }
+    64, 0x000000000000001b => crc64_1b { sparse: [(2, 2048), (4, 65536)] }
+    64, 0xad93d23594c93659 => crc64_ad93d23594c93659 {
+        [231, 957, 1004, 1251, 1458, 1648, 1852]: [(1, 3072), (2, 65536)]
+    }
 }
 
 #[cfg(test)]
@@ -485,103 +600,130 @@ mod tests {
             .fold(state, |state, piece| software::update(state, piece, params))
     }
 
-    /// Every generator's reduction at every scale, forced on whatever the target, against the
-    /// table path over every algorithm of the catalogue with a sparse multiple, both bit orders,
-    /// lengths around the history, the vector and the chunk, unaligned starts and a carried state.
+    fn lists(width: u8, poly: u64) -> Option<&'static [List]> {
+        GENERATORS
+            .iter()
+            .find(|g| (g.0, g.1) == (width, poly))
+            .map(|g| g.2)
+    }
+
+    /// What a reduction leaves.
+    fn left(reduce: Reduce, state: u64, params: &CrcParams, input: &[u8]) -> Vec<u8> {
+        let mut tail = TailBuffer::uninit();
+        let len = reduce(state, params.width, params.refin, input, &mut tail);
+        assert!(len <= TAIL_MAX);
+        // SAFETY: a reduction initializes the bytes it reports.
+        unsafe { core::slice::from_raw_parts(tail.as_ptr().cast::<u8>(), len) }.to_vec()
+    }
+
+    /// Every multiple's reduction at every scale, forced on whatever the target, against the
+    /// table path over every algorithm of the catalogue whose generator is in the table, both bit
+    /// orders, lengths around the history, the vector and the chunk, unaligned starts and a
+    /// carried state.
     #[test]
     fn test_reductions_match_software() {
-        let mut data = vec![0u8; 16384 + 64];
+        const CARRY: usize = 1 << 17;
+        let mut data = vec![0u8; CARRY + 64];
         rng().fill(&mut data[..]);
 
-        let mut covered = vec![0; sparse::GENERATORS.len()];
+        let mut covered = vec![0; GENERATORS.len()];
         for config in TEST_ALL_CONFIGS {
             let params = config.get_params();
-            let Some(generator) = sparse::GENERATORS
+            let Some(generator) = GENERATORS
                 .iter()
-                .position(|&g| g == (params.width, params.poly))
+                .position(|g| (g.0, g.1) == (params.width, params.poly))
             else {
                 continue;
             };
             let init = config.get_init_algorithm();
-            let carried = tables(init, &data[16384..16384 + 7], params);
+            let carried = tables(init, &data[CARRY..CARRY + 7], params);
 
-            for scale in [1, 2, 4] {
-                let (offsets, reduce) =
-                    forced(params.width, params.poly, scale).expect("a reduction per generator");
-                let keep = keep(offsets, scale);
-                let chunk = chunk(keep);
-                let least = keep + 16;
-                let mut lengths = vec![least, least + 1, least + 15, least + 16, least + 17];
-                if cfg!(miri) {
-                    lengths = vec![least, least + 17];
-                    // crossing a chunk is the same code for every generator
-                    if generator == 0 && covered[0] == 0 {
-                        lengths.push(chunk + keep + 17);
+            for list in GENERATORS[generator].2 {
+                for (scale, reduce) in [1, 2, 4].into_iter().zip(list.at) {
+                    let keep = keep(list.offsets, scale);
+                    // Miri takes the long histories at the first scale only: the code is the same.
+                    if cfg!(miri) && keep > 2048 {
+                        continue;
                     }
-                } else {
-                    for chunks in [1, 2] {
-                        let end = chunks * chunk + keep;
-                        lengths.extend([end - 1, end, end + 1, end + 16, end + 17]);
+                    let chunk = chunk(keep);
+                    let least = keep + 16;
+                    let mut lengths = vec![least, least + 1, least + 15, least + 16, least + 17];
+                    if cfg!(miri) {
+                        lengths = vec![least, least + 17];
+                        // crossing a chunk is the same code for every generator
+                        if generator == 0 && covered[0] == 0 {
+                            lengths.push(chunk + keep + 17);
+                        }
+                    } else {
+                        for chunks in [1, 2] {
+                            let end = chunks * chunk + keep;
+                            lengths.extend([end - 1, end, end + 1, end + 16, end + 17]);
+                        }
+                        lengths.extend([least + 5000, least + 10000]);
                     }
-                    lengths.extend([5000, 10000]);
-                }
-                let (starts, states) = if cfg!(miri) {
-                    (&[1usize][..], &[carried][..])
-                } else {
-                    (&[0usize, 1, 7][..], &[init, carried][..])
-                };
+                    let (starts, states) = if cfg!(miri) {
+                        (&[1usize][..], &[carried][..])
+                    } else {
+                        (&[0usize, 1, 7][..], &[init, carried][..])
+                    };
 
-                lengths.sort_unstable();
+                    lengths.sort_unstable();
 
-                for &start in starts {
-                    for &state in states {
-                        // the expected value, carried on from one length to the next
-                        let (mut expected, mut done) = (state, 0);
-                        for &len in &lengths {
-                            let input = &data[start..start + len];
-                            expected = tables(expected, &input[done..], params);
-                            done = len;
-                            let mut tail = [0u8; TAIL_MAX];
-                            let tail_len =
-                                reduce(state, params.width, params.refin, input, &mut tail);
-                            assert_eq!(tail_len, keep + len % 16);
-                            assert_eq!(
-                                tables(0, &tail[..tail_len], params),
-                                expected,
-                                "{} scale {} start {} len {} state {:#x}",
-                                config.get_name(),
-                                scale,
-                                start,
-                                len,
-                                state
-                            );
+                    for &start in starts {
+                        for &state in states {
+                            // the expected value, carried on from one length to the next
+                            let (mut expected, mut done) = (state, 0);
+                            for &len in &lengths {
+                                let input = &data[start..start + len];
+                                expected = tables(expected, &input[done..], params);
+                                done = len;
+                                let tail = left(reduce, state, params, input);
+                                assert_eq!(tail.len(), keep + len % 16);
+                                assert_eq!(
+                                    tables(0, &tail, params),
+                                    expected,
+                                    "{} {:?} scale {} start {} len {} state {:#x}",
+                                    config.get_name(),
+                                    list.offsets,
+                                    scale,
+                                    start,
+                                    len,
+                                    state
+                                );
+                            }
                         }
                     }
                 }
             }
             covered[generator] += 1;
         }
-        for (count, (width, poly)) in covered.iter().zip(sparse::GENERATORS) {
+        for (count, (width, poly, _)) in covered.iter().zip(GENERATORS) {
             assert!(*count > 0, "no algorithm covers {width} {poly:#x}");
         }
     }
 
-    /// The software path around each tier's threshold, through the built-in calculators and
-    /// through custom parameters in both bit orders, against the table path. With `simd128` this is
-    /// where the reductions are dispatched to.
+    /// The software path around each tier's threshold and on an input long enough for every tier,
+    /// through the built-in calculators and through custom parameters in both bit orders, against
+    /// the table path. With `simd128` this is where the reductions are dispatched to, one on what
+    /// another left included.
     #[test]
     #[cfg_attr(miri, ignore)]
     fn test_dispatched_updates_match_software() {
-        let mut data = vec![0u8; 1 << 17];
+        const LONGEST: usize = 1 << 17;
+        let mut data = vec![0u8; LONGEST];
         rng().fill(&mut data[..]);
         let lengths = |width, poly| {
-            let Tiers { short, long } = dispatch(width, poly);
-            [short, long]
+            let mut lengths = dispatch(width, poly)
+                .tiers
                 .into_iter()
                 .flatten()
                 .flat_map(|tier| [tier.min_len - 1, tier.min_len, tier.min_len + 17])
-                .filter(|&len| len <= 1 << 17)
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            if !lengths.is_empty() {
+                lengths.extend([LONGEST - 3, LONGEST]);
+            }
+            assert!(lengths.iter().all(|&len| len <= LONGEST));
+            lengths
         };
 
         for config in TEST_ALL_CONFIGS {
@@ -603,10 +745,10 @@ mod tests {
                 );
             }
         }
-        for &(width, poly) in sparse::GENERATORS {
+        for &(width, poly, _) in GENERATORS {
             for refin in [false, true] {
                 let params = CrcParams::new("custom", width, poly, 0, refin, 0, 0);
-                let state = 0x5a;
+                let state = 0x5a & (u64::MAX >> (64 - width));
                 for len in lengths(width, poly) {
                     let input = &data[..len];
                     assert_eq!(
@@ -619,41 +761,112 @@ mod tests {
         }
     }
 
-    /// Every generator with a sparse multiple has tiers, listed shortest input first, and the
-    /// constants derived from the table cover them all.
+    /// The tiers one after another on what each leaves, on every target, against the table path.
+    #[test]
+    #[cfg_attr(miri, ignore)]
+    fn test_tiers_chain() {
+        let mut data = vec![0u8; (1 << 17) + 5];
+        rng().fill(&mut data[..]);
+        for config in TEST_ALL_CONFIGS {
+            let params = config.get_params();
+            let tiers = dispatch(params.width, params.poly);
+            let state = config.get_init_algorithm();
+            let mut tail = Tail::new();
+            assert!(tiers
+                .reduce(state, params.width, params.refin, &data[..7], &mut tail)
+                .is_none());
+            if tiers.tiers[0].is_none() {
+                continue;
+            }
+            let left = tiers
+                .reduce(state, params.width, params.refin, &data, &mut tail)
+                .expect("the longest input reaches a tier");
+            assert!(tiers.select(left.len()).is_none());
+            assert_eq!(
+                tables(0, left, params),
+                tables(state, &data, params),
+                "{}",
+                config.get_name()
+            );
+        }
+    }
+
+    /// Every generator `sparse` lists is in the table, the tiers of each are in order, each is
+    /// selected from its own shortest input, and the constants derived from the table cover them.
     #[test]
     fn test_tiers_are_consistent() {
-        let mut min = usize::MAX;
         for &(width, poly) in sparse::GENERATORS {
-            let Tiers { short, long } = dispatch(width, poly);
-            let short = short.unwrap_or_else(|| panic!("{width} {poly:#x} has no tier"));
-            min = min.min(short.min_len);
-
-            let (offsets, _) = forced(width, poly, 1).expect("a reduction per generator");
-            for tier in [Some(short), long].into_iter().flatten() {
-                let keep = keep(offsets, tier.scale);
+            assert!(
+                lists(width, poly).is_some(),
+                "{width} {poly:#x} has no tier"
+            );
+        }
+        let mut min = usize::MAX;
+        for &(width, poly, lists) in GENERATORS {
+            let tiers = dispatch(width, poly);
+            let listed: Vec<(usize, Wide)> = lists
+                .iter()
+                .flat_map(|list| {
+                    list.tiers
+                        .iter()
+                        .map(|tier| (keep(list.offsets, tier.scale), *tier))
+                })
+                .collect();
+            assert_eq!(listed.len(), tiers.tiers.iter().flatten().count());
+            assert!(tiers.select(listed[0].1.min_len - 1).is_none());
+            for (i, &(keep, tier)) in listed.iter().enumerate() {
+                assert_eq!(tier.keep, keep);
                 assert!(tier.min_len >= keep + 16);
                 assert!(keep + 15 <= TABLE_TAIL_MAX);
+                min = min.min(tier.min_len);
+                let selected = |len| tiers.select(len).map(|t| (t.scale, t.min_len, t.keep));
+                let this = Some((tier.scale, tier.min_len, tier.keep));
+                assert_eq!(selected(tier.min_len), this);
+                match listed.get(i + 1) {
+                    Some((_, next)) => {
+                        assert!(tier.min_len < next.min_len);
+                        assert_eq!(selected(next.min_len - 1), this);
+                    }
+                    None => assert_eq!(selected(usize::MAX), this),
+                }
             }
-
-            let selected = |len| {
-                dispatch(width, poly)
-                    .select(len)
-                    .map(|tier| (tier.scale, tier.min_len))
-            };
-            assert_eq!(selected(short.min_len - 1), None);
-            assert_eq!(selected(short.min_len), Some((short.scale, short.min_len)));
-            if let Some(long) = long {
-                assert!(short.min_len < long.min_len);
-                assert_eq!(
-                    selected(long.min_len - 1),
-                    Some((short.scale, short.min_len))
-                );
-            }
-            let last = long.unwrap_or(short);
-            assert_eq!(selected(usize::MAX), Some((last.scale, last.min_len)));
         }
         assert_eq!(MIN_LEN, min);
         const { assert!(TABLE_TAIL_MAX <= TAIL_MAX) };
+    }
+
+    /// Every multiple in the table is one, and each short enough for the exhaustive search is the
+    /// one that search returns.
+    #[test]
+    fn test_offsets_are_multiples() {
+        for &(width, poly, lists) in GENERATORS {
+            for list in lists {
+                assert!(
+                    crate::generate::is_sparse_multiple(width, poly, list.offsets),
+                    "{width} {poly:#x} {:?}",
+                    list.offsets
+                );
+                if list.offsets.len() <= 5 && list.offsets[list.offsets.len() - 1] <= 320 {
+                    assert_eq!(
+                        crate::generate::sparse_multiple(width, poly).as_deref(),
+                        Some(list.offsets),
+                        "{width} {poly:#x}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The multiple of the CRC-64/NVME generator is the lowest-degree one the four-list search
+    /// finds. Slow unless optimized: `cargo test --release --lib -- --ignored wide_search`.
+    #[test]
+    #[ignore = "slow without optimizations"]
+    fn test_wide_search_finds_the_nvme_multiple() {
+        let poly = 0xad93d23594c93659;
+        let lists = lists(64, poly).expect("CRC-64/NVME is in the table");
+        assert_eq!(
+            crate::generate::sparse_multiple_wide(64, poly, 2600, 21, 12).as_deref(),
+            Some(lists[0].offsets)
+        );
     }
 }

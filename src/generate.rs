@@ -817,6 +817,129 @@ where
     result
 }
 
+/// `x^e mod G` for every `e` below `count`.
+#[cfg(test)]
+fn residues(width: u8, poly: u64, count: usize) -> std::vec::Vec<u64> {
+    let mask = if width == 64 { !0 } else { (1u64 << width) - 1 };
+    let mut value = 1u64;
+    (0..count)
+        .map(|_| {
+            let residue = value;
+            let top = (value >> (width - 1)) & 1;
+            value = (value << 1) & mask;
+            if top == 1 {
+                value ^= poly & mask;
+            }
+            residue
+        })
+        .collect()
+}
+
+/// Whether `x^n + x^(n - d_1) + ... + 1`, with one term for each offset `d` and `n` the last of
+/// them, is a multiple of the generator. The offsets are in ascending order.
+#[cfg(test)]
+pub(crate) fn is_sparse_multiple(width: u8, poly: u64, offsets: &[u32]) -> bool {
+    let Some(&n) = offsets.last() else {
+        return false;
+    };
+    let residue = residues(width, poly, n as usize + 1);
+    offsets.windows(2).all(|pair| pair[0] < pair[1])
+        && offsets.iter().fold(residue[n as usize], |sum, &d| {
+            sum ^ residue[(n - d) as usize]
+        }) == 0
+}
+
+/// A sparse multiple of a generator that has none within [`sparse_multiple`]'s reach: eight
+/// terms, of degree below `below`, as offsets like that function's. It is a set of eight
+/// exponents whose residues `x^e mod G` sum to zero, found as two pairs of pairs: the pairs
+/// whose sums agree in the low `low_bits` bits on a value are joined, and two joins that agree
+/// in the rest are a set. Each round takes another value from a fixed sequence, and the result is
+/// the lowest-degree multiple of all rounds whose offsets are all at least 64, then the smallest
+/// offsets. Not exhaustive: more rounds or a higher bound can find a lower degree. Half a minute
+/// for the CRC-64/NVME generator when optimized and far longer when not, so only an ignored test
+/// runs it.
+#[cfg(test)]
+pub(crate) fn sparse_multiple_wide(
+    width: u8,
+    poly: u64,
+    below: usize,
+    low_bits: u32,
+    rounds: u32,
+) -> Option<std::vec::Vec<u32>> {
+    use std::vec::Vec;
+
+    let residue = residues(width, poly, below);
+    let low = (1u64 << low_bits) - 1;
+    let mut pairs: Vec<(u64, u16, u16)> = Vec::new();
+    for a in 0..below {
+        for b in a + 1..below {
+            pairs.push((residue[a] ^ residue[b], a as u16, b as u16));
+        }
+    }
+    // the pairs by the low bits of their sums, and where each value's run starts
+    let mut by_low = pairs.clone();
+    by_low.sort_unstable_by_key(|pair| pair.0 & low);
+    let mut start = vec![0u32; (1usize << low_bits) + 1];
+    for pair in &by_low {
+        start[(pair.0 & low) as usize + 1] += 1;
+    }
+    for i in 0..1usize << low_bits {
+        start[i + 1] += start[i];
+    }
+
+    let mut best: Option<Vec<u32>> = None;
+    let mut sequence = 0x9e37_79b9_7f4a_7c15u64;
+    for _ in 0..rounds {
+        sequence ^= sequence << 13;
+        sequence ^= sequence >> 7;
+        sequence ^= sequence << 17;
+        // never zero, which every pair reaches with itself
+        let value = (sequence & low) | 1;
+        // pairs of pairs whose sums are `value` in the low bits, by the rest of the sum
+        let mut joined: Vec<(u64, u32, u32)> = Vec::new();
+        for (i, pair) in pairs.iter().enumerate() {
+            let run = ((pair.0 ^ value) & low) as usize;
+            for j in start[run]..start[run + 1] {
+                joined.push(((pair.0 ^ by_low[j as usize].0) >> low_bits, i as u32, j));
+            }
+        }
+        joined.sort_unstable();
+        for (at, &(rest, i, j)) in joined.iter().enumerate() {
+            for &(other, k, l) in &joined[at + 1..] {
+                if other != rest {
+                    break;
+                }
+                let (p, q, r, s) = (
+                    pairs[i as usize],
+                    by_low[j as usize],
+                    pairs[k as usize],
+                    by_low[l as usize],
+                );
+                let mut exponents = [p.1, p.2, q.1, q.2, r.1, r.2, s.1, s.2];
+                exponents.sort_unstable();
+                if exponents.windows(2).any(|pair| pair[0] == pair[1]) {
+                    continue;
+                }
+                let n = exponents[7] as u32;
+                let mut offsets: Vec<u32> = exponents[..7].iter().map(|&e| n - e as u32).collect();
+                offsets.sort_unstable();
+                // as offsets from the lowest exponent, so the multiple has the term 1
+                let n = offsets[6];
+                if offsets[0] < 64 {
+                    continue;
+                }
+                let better = best
+                    .as_ref()
+                    .is_none_or(|best| (n, &offsets) < (best[6], best));
+                if better {
+                    best = Some(offsets);
+                }
+            }
+        }
+    }
+    best
+}
+
 /// The sparse multiple of a CRC generator that the WebAssembly software path reduces with
 /// (`arch::sparse`), as the stream offsets it moves each bit by.
 ///

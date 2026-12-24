@@ -374,7 +374,8 @@ pub(crate) fn update(state: u64, data: &[u8], params: &CrcParams) -> u64 {
 
 /// Update a width below 32 bits through a table computed in 32-bit space: reflected
 /// registers live in the low bits, forward registers are shifted to the top before the
-/// update and shifted back after it.
+/// update and shifted back after it. On WebAssembly with `simd128` the reductions in 16-byte
+/// vectors come first, on the register as it is.
 #[inline(always)]
 fn scaled_u32_update(
     state: u32,
@@ -382,9 +383,19 @@ fn scaled_u32_update(
     refin: bool,
     data: &[u8],
     width: u8,
+    kernels: Kernels,
 ) -> u32 {
     let mask = u32::MAX >> (32 - width);
     let shift = 32 - width;
+    #[cfg(all(target_family = "wasm", target_feature = "simd128"))]
+    let mut wide_tail = wide::Tail::new();
+    #[cfg(all(target_family = "wasm", target_feature = "simd128"))]
+    let (state, data) =
+        match (kernels.wide).reduce((state & mask) as u64, width, refin, data, &mut wide_tail) {
+            Some(left) => (0, left),
+            None => (state, data),
+        };
+    let _ = kernels;
     let crc = if refin {
         state & mask
     } else {
@@ -401,7 +412,14 @@ fn scaled_u32_update(
 /// The table update for CRC-5, CRC-8 and CRC-31.
 fn update_scaled(state: u32, data: &[u8], params: &CrcParams) -> u32 {
     match builtin_table_u32(params.algorithm) {
-        Some((table, refin)) => scaled_u32_update(state, table, refin, data, params.width),
+        Some((table, refin)) => scaled_u32_update(
+            state,
+            table,
+            refin,
+            data,
+            params.width,
+            runtime_kernels(params.width, params, refin, data.len()),
+        ),
         None => update_scaled_custom(state, data, params),
     }
 }
@@ -439,7 +457,14 @@ fn update_scaled_custom(state: u32, data: &[u8], params: &CrcParams) -> u32 {
     #[cfg(not(any(feature = "std", feature = "cache")))]
     let table: &[[u32; 256]; 16] = &owned;
 
-    scaled_u32_update(state, table, refin, data, width)
+    scaled_u32_update(
+        state,
+        table,
+        refin,
+        data,
+        width,
+        runtime_kernels(width, params, refin, data.len()),
+    )
 }
 
 #[cfg(feature = "alloc")]
@@ -452,6 +477,7 @@ fn update_scaled_custom_miss(state: u32, data: &[u8], params: &CrcParams) -> u32
     let width = params.width;
     let refin = params.refin;
     let key: CrcScaledKey = (width, params.poly as u32, refin);
+    let kernels = runtime_kernels(width, params, refin, data.len());
 
     #[cfg(feature = "std")]
     let mut cache_guard = CUSTOM_SCALED_CACHE
@@ -466,13 +492,13 @@ fn update_scaled_custom_miss(state: u32, data: &[u8], params: &CrcParams) -> u32
     if !cache_guard.contains_key(&key) && cache_guard.len() >= MAX_CACHED_CUSTOM_TABLES {
         drop(cache_guard);
         let owned = boxed_table_u32(width, params.poly as u32, refin);
-        return scaled_u32_update(state, &owned, refin, data, width);
+        return scaled_u32_update(state, &owned, refin, data, width, kernels);
     }
     let table: &'static [[u32; 256]; 16] = cache_guard
         .entry(key)
         .or_insert_with(|| Box::leak(boxed_table_u32(width, params.poly as u32, refin)));
     drop(cache_guard);
-    scaled_u32_update(state, table, refin, data, width)
+    scaled_u32_update(state, table, refin, data, width, kernels)
 }
 
 #[cfg(not(feature = "alloc"))]
@@ -482,7 +508,7 @@ fn update_scaled_custom(state: u32, data: &[u8], params: &CrcParams) -> u32 {
 }
 
 /// The table path with, on WebAssembly, the sparse-multiple reductions in front of it for inputs
-/// long enough: with `simd128` the one in 16-byte vectors, then the one in 64-bit words on the input
+/// long enough: with `simd128` those in 16-byte vectors, then the one in 64-bit words on the input
 /// or on what the first left of it. Built-in algorithms pass their kernels as a constant, so one
 /// without a kernel compiles to the table loop alone.
 macro_rules! table_update {
@@ -495,18 +521,14 @@ macro_rules! table_update {
             data: &[u8],
             kernels: Kernels,
         ) -> $t {
-            // Initialized only when a reduction runs.
             #[cfg(all(target_family = "wasm", target_feature = "simd128"))]
-            let mut wide_tail;
+            let mut wide_tail = wide::Tail::new();
             #[cfg(all(target_family = "wasm", target_feature = "simd128"))]
-            let (state, data) = match kernels.wide.select(data.len()) {
-                Some(wide) => {
-                    wide_tail = [0u8; wide::TAIL_MAX];
-                    let len = (wide.reduce)(state as u64, $width, refin, data, &mut wide_tail);
-                    (0, &wide_tail[..len])
-                }
-                None => (state, data),
-            };
+            let (state, data) =
+                match (kernels.wide).reduce(state as u64, $width, refin, data, &mut wide_tail) {
+                    Some(left) => (0, left),
+                    None => (state, data),
+                };
             #[cfg(target_family = "wasm")]
             if let Some(kernel) = kernels.sparse {
                 if data.len() >= kernel.min_len {
@@ -631,7 +653,8 @@ pub(crate) mod calc {
         }};
         (@update scaled, $alg:ident, $params:path, $state:ident, $data:ident) => {{
             let (table, refin) = builtin(builtin_table_u32(CrcAlgorithm::$alg));
-            scaled_u32_update($state as u32, table, refin, $data, $params.width) as u64
+            const KERNELS: Kernels = Kernels::new($params.width, $params.poly, $params.refin);
+            scaled_u32_update($state as u32, table, refin, $data, $params.width, KERNELS) as u64
         }};
     }
 
@@ -1721,6 +1744,7 @@ mod table_tests {
                 params.refin,
                 data,
                 params.width,
+                Kernels::new(0, 0, false),
             ) as u64,
             _ => native_update_u64(
                 state,
