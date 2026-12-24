@@ -27,7 +27,9 @@ use crate::crc8::consts::{
 };
 use crate::test::enums::*;
 use crate::test::structs::*;
+use crate::CrcParams;
 use crc::Table;
+use std::sync::LazyLock;
 
 pub const TEST_CHECK_STRING: &[u8] = b"123456789";
 
@@ -714,3 +716,41 @@ pub(crate) const TEST_ALL_CONFIGS: &[AnyCrcTestConfig] = &[
     AnyCrcTestConfig::CRC64(&TEST_CRC64_WE),
     AnyCrcTestConfig::CRC64(&TEST_CRC64_XZ),
 ];
+
+/// CRC-31/PHILIPS's polynomial in the reflected bit order, which no catalogued CRC-31 uses and
+/// custom parameters accept. The init is not a bit palindrome, so it also checks that the state
+/// starts from the reflected init.
+const CRC_31_REFLECTED: crc::Algorithm<u32> = crc::Algorithm {
+    width: 31,
+    poly: crc::CRC_31_PHILIPS.poly,
+    init: 0x1234_5678,
+    refin: true,
+    refout: true,
+    xorout: 0x7fff_ffff,
+    check: 0,
+    residue: 0,
+};
+
+static RUST_CRC31_REFLECTED: crc::Crc<u32, Table<16>> =
+    crc::Crc::<u32, Table<16>>::new(&CRC_31_REFLECTED);
+
+static TEST_CRC31_REFLECTED: LazyLock<Crc32TestConfig> = LazyLock::new(|| Crc32TestConfig {
+    params: CrcParams::new(
+        "CRC-31/custom reflected",
+        CRC_31_REFLECTED.width,
+        CRC_31_REFLECTED.poly as u64,
+        CRC_31_REFLECTED.init as u64,
+        CRC_31_REFLECTED.refin,
+        CRC_31_REFLECTED.xorout as u64,
+        RUST_CRC31_REFLECTED.checksum(TEST_CHECK_STRING) as u64,
+    ),
+    reference_impl: &RUST_CRC31_REFLECTED,
+});
+
+/// What the tests that force a tier run: every built-in algorithm, then custom parameters for the
+/// one width and bit order no built-in algorithm has.
+pub(crate) fn tier_configs() -> impl Iterator<Item = &'static AnyCrcTestConfig> {
+    static CUSTOM: LazyLock<AnyCrcTestConfig> =
+        LazyLock::new(|| AnyCrcTestConfig::CRC32(&TEST_CRC31_REFLECTED));
+    TEST_ALL_CONFIGS.iter().chain(std::iter::once(&*CUSTOM))
+}

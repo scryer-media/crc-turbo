@@ -283,13 +283,23 @@ mod initial_state_tests {
 
     #[test]
     fn a_polynomial_outside_its_width_is_rejected() {
-        for (width, poly) in [(16u8, 0x1_1021u64), (16, 1 << 63), (32, 0x1_04c1_1db7)] {
+        for (width, poly) in [
+            (5u8, 0x25u64),
+            (8, 0x107),
+            (16, 0x1_1021),
+            (16, 1 << 63),
+            (31, 1 << 31),
+            (32, 0x1_04c1_1db7),
+        ] {
             assert_eq!(
                 CrcParams::try_new("custom", width, poly, 0, true, 0, 0).unwrap_err(),
                 CrcError::PolyOutsideWidth { width, poly }
             );
         }
+        assert!(CrcParams::try_new("custom", 5, 0x1f, 0, false, 0, 0).is_ok());
+        assert!(CrcParams::try_new("custom", 8, 0xff, 0, false, 0, 0).is_ok());
         assert!(CrcParams::try_new("custom", 16, 0xffff, 0, false, 0, 0).is_ok());
+        assert!(CrcParams::try_new("custom", 31, 0x7fff_ffff, 0, false, 0, 0).is_ok());
         assert!(CrcParams::try_new("custom", 32, 0xffff_ffff, 0, false, 0, 0).is_ok());
         assert!(CrcParams::try_new("custom", 64, u64::MAX, 0, false, 0, 0).is_ok());
     }

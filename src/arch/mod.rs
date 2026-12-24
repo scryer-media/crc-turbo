@@ -1028,7 +1028,9 @@ mod tests {
     use super::*;
     use crate::crc32::consts::CRC32_BZIP2;
     use crate::crc64::consts::CRC64_NVME;
-    use crate::test::consts::{TEST_256_BYTES_STRING, TEST_ALL_CONFIGS, TEST_CHECK_STRING};
+    use crate::test::consts::{
+        tier_configs, TEST_256_BYTES_STRING, TEST_ALL_CONFIGS, TEST_CHECK_STRING,
+    };
     use crate::test::create_aligned_data;
     use crate::test::enums::AnyCrcTestConfig;
     use rand::{rng, RngExt};
@@ -1290,7 +1292,7 @@ mod tests {
         lengths.extend([511, 512, 513, 1023, 1024, 1025, 4095, 4096, 4097, 8192]);
         lengths.extend([LONG - 1, LONG, LONG + 1, LONG + 63, LONG + 129, LONG + 300]);
 
-        for config in TEST_ALL_CONFIGS {
+        for config in tier_configs() {
             let params = config.get_params();
             let init = config.get_init_algorithm();
             let carried = crate::arch::software::update(init, &data[8192..8192 + 7], params);
@@ -1557,7 +1559,7 @@ mod tests {
         let mut lengths: Vec<usize> = (0..=300).collect();
         lengths.extend([511, 512, 513, 1023, 1024, 1025, 4095, 4096]);
 
-        for config in TEST_ALL_CONFIGS {
+        for config in tier_configs() {
             let mut params = *config.get_params();
             let mut keys = *params.keys.fold_keys();
             keys[0] = 0;
@@ -1630,7 +1632,7 @@ mod tests {
         }
         lengths.extend([2048, 2049, 4095, 4096, 4097, 8192]);
 
-        for config in TEST_ALL_CONFIGS {
+        for config in tier_configs() {
             let params = config.get_params();
             let init = config.get_init_algorithm();
             let carried = crate::arch::software::update(init, &data[8192..8192 + 7], params);

@@ -3,7 +3,7 @@
 use super::{detect, update};
 use crate::arch::software;
 use crate::feature_detection::{get_arch_ops, CpuFeatures, PerformanceTier};
-use crate::test::consts::TEST_ALL_CONFIGS;
+use crate::test::consts::tier_configs;
 use crate::test::enums::AnyCrcTestConfig;
 use rand::{rng, RngExt};
 
@@ -105,7 +105,7 @@ fn every_tier_matches_the_table_path() {
     let lengths = lengths();
     let longest = *lengths.iter().max().unwrap() + 16;
     let random = Aligned::new(longest, |b| rng().fill(b));
-    for config in TEST_ALL_CONFIGS {
+    for config in tier_configs() {
         check(config, &tiers, &random, &lengths);
     }
 }
@@ -116,7 +116,7 @@ fn every_tier_matches_the_table_path_on_constant_bytes() {
     let lengths: Vec<usize> = (0..=160).chain([767, 768, 769, 2304, 2305]).collect();
     for byte in [0x00u8, 0xff, 0x80, 0x01] {
         let data = Aligned::new(2305 + 16, |b| b.fill(byte));
-        for config in TEST_ALL_CONFIGS {
+        for config in tier_configs() {
             check(config, &tiers, &data, &lengths);
         }
     }
@@ -128,7 +128,7 @@ fn chunked_updates_equal_one_shot() {
     let data = Aligned::new(2400, |b| rng().fill(b));
     let input = data.at(0, 2400);
     let splits: Vec<usize> = (0..=200).chain(700..=900).chain(2200..=2400).collect();
-    for config in TEST_ALL_CONFIGS {
+    for config in tier_configs() {
         let params = config.get_params();
         let init = config.get_init_algorithm();
         let expected = software::update(init, input, params);

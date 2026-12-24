@@ -759,7 +759,8 @@ pub(crate) fn update_sparse(
     update(0, &tail[..len], params)
 }
 
-/// The number of tables each width's custom-table cache holds, CRC-16, CRC-32 and CRC-64.
+/// The number of tables the CRC-16, CRC-32 and CRC-64 custom-table caches hold. The cache of the
+/// narrow widths, CRC-5, CRC-8 and CRC-31, is not counted.
 #[cfg(all(test, any(feature = "std", feature = "cache")))]
 fn cached_custom_tables() -> [usize; 3] {
     #[cfg(feature = "std")]
@@ -1636,7 +1637,7 @@ pub(crate) fn native_update_u64(
 #[cfg(test)]
 mod table_tests {
     use super::*;
-    use crate::test::consts::TEST_ALL_CONFIGS;
+    use crate::test::consts::{tier_configs, TEST_ALL_CONFIGS};
 
     /// Every built-in algorithm's table, stored or generated on first use, is the one its
     /// catalogued parameters generate, with the matching reflection. Under `generated-tables`
@@ -1756,8 +1757,8 @@ mod table_tests {
     }
 
     /// The allocation-free path for custom parameters, which a build without `alloc` uses,
-    /// computes what the table path does: every catalogued algorithm's parameters, both bit
-    /// orders, from the initial state and from a carried one.
+    /// computes what the table path does: every catalogued algorithm's parameters and a reflected
+    /// CRC-31, both bit orders, from the initial state and from a carried one.
     #[test]
     #[cfg(feature = "alloc")]
     fn the_allocation_free_custom_path_matches_the_table_path() {
@@ -1769,7 +1770,7 @@ mod table_tests {
         } else {
             &[0, 1, 7, 8, 15, 16, 17, 64, 255, 300]
         };
-        for config in TEST_ALL_CONFIGS {
+        for config in tier_configs() {
             let params = config.get_params();
             for &len in lengths {
                 for state in [
@@ -1856,7 +1857,7 @@ mod table_tests {
         } else {
             &[0, 1, 7, 15, 16, 17, 63, 127, 128, 255, 300]
         };
-        for config in TEST_ALL_CONFIGS {
+        for config in tier_configs() {
             let params = config.get_params();
             if !matches!(params.width, 5 | 8 | 31) {
                 continue;

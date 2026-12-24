@@ -57,7 +57,7 @@ pub(crate) const MAX_CACHED_KEY_SETS: usize = 1024;
 #[cfg(any(feature = "std", feature = "cache"))]
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct CrcParamsCacheKey {
-    /// CRC width in bits (32 or 64)
+    /// CRC width in bits (5, 8, 16, 31, 32 or 64)
     pub width: u8,
     /// Polynomial value used for CRC calculation
     pub poly: u64,
@@ -71,7 +71,7 @@ impl CrcParamsCacheKey {
     ///
     /// # Arguments
     ///
-    /// * `width` - CRC width in bits (32 or 64)
+    /// * `width` - CRC width in bits (5, 8, 16, 31, 32 or 64)
     /// * `poly` - Polynomial value for the CRC algorithm
     /// * `reflected` - Whether input/output should be bit-reflected
     pub fn new(width: u8, poly: u64, reflected: bool) -> Self {
@@ -114,7 +114,7 @@ fn get_cache() -> &'static RwLock<HashMap<CrcParamsCacheKey, [u64; 23]>> {
 ///
 /// # Arguments
 ///
-/// * `width` - CRC width in bits (32 or 64)
+/// * `width` - CRC width in bits (5, 8, 16, 31, 32 or 64)
 /// * `poly` - Polynomial value for the CRC algorithm
 /// * `reflected` - Whether input/output should be bit-reflected
 ///
