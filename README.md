@@ -23,7 +23,7 @@ upstream, an AVX2 + VPCLMULQDQ tier for x86_64 CPUs that have 256-bit
 carry-less multiply but no AVX-512, `checksum_combine` in a few field
 multiplies with [`CrcCombine`](#crccombine) and
 [`checksum_zeros`](#checksum_zeros) beside it, the `generated-tables` and
-`digest-0-11` features, the `CRC_TURBO_TIER` [tier pin](#pinning-a-tier),
+`digest-0-10` features, the `CRC_TURBO_TIER` [tier pin](#pinning-a-tier),
 the accelerated tiers in [`no_std` builds](#building-for-no_std), and the C
 library's symbols, which are `crc_turbo_*` so that `crc-fast` and
 `crc-turbo` can be linked into one binary.
@@ -106,7 +106,7 @@ The library supports various feature flags for different environments:
 * `alloc` - Heap allocation support: the `digest` traits, `get_calculator_target`, and faster checksum combining on `aarch64`, `x86_64` and `x86`. `Digest` itself, checksum combining and custom parameters work without it
 * `cache` - Caches generated constants for custom CRC parameters (requires `alloc`)
 * `generated-tables` - Builds each built-in algorithm's 16-slice lookup table on first use instead of storing all seventy-four in the binary (requires `alloc`); see [Binary size](#binary-size)
-* `digest-0-11` - Implements digest 0.11's `DynDigest` for `Digest`, alongside digest 0.10's (requires `alloc`)
+* `digest-0-10` - Implements digest 0.10's `DynDigest` for `Digest`, alongside digest 0.11's, which `alloc` brings (requires `alloc`)
 * `getauxval` - In a build without `std` on `aarch64` and 32-bit ARM Linux and Android, reads the CPU's features with libc's `getauxval` instead of from `/proc/self/auxv`. For programs that run where `/proc` is not available; the final program must link libc. With `std` it changes nothing. See [Building for `no_std`](#building-for-no_std)
 * `cli` - Enables command-line tools (`checksum`, `arch-check`, `get-custom-params`)
 

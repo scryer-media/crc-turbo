@@ -631,15 +631,15 @@ jobs:
           else
             cargo test --locked --target "$TARGET" --no-fail-fast
           fi
-      - name: Test with cache, generated tables and digest 0.11
+      - name: Test with cache, generated tables and digest 0.10
         run: |
           set -euo pipefail
           if [ "$TARGET" = wasm32-unknown-emscripten ]; then
             cargo test --locked --target "$TARGET" --lib --tests --no-fail-fast \
-              --features cache,generated-tables,digest-0-11
+              --features cache,generated-tables,digest-0-10
           else
             cargo test --locked --target "$TARGET" --no-fail-fast \
-              --features cache,generated-tables,digest-0-11
+              --features cache,generated-tables,digest-0-10
           fi
       - name: Test custom parameters without alloc
         run: cargo test --locked --target "$TARGET" --no-default-features --features narrow-widths --test no_alloc_tests

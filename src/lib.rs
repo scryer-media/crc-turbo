@@ -41,9 +41,9 @@
 //!
 //! ## Digest
 //!
-//! Implements digest 0.10's [`DynDigest`](https://docs.rs/digest/0.10/digest/trait.DynDigest.html)
-//! trait for easier integration with existing code, and digest 0.11's as well under the
-//! `digest-0-11` feature.
+//! Implements digest 0.11's [`DynDigest`](https://docs.rs/digest/0.11/digest/trait.DynDigest.html)
+//! trait for easier integration with existing code, and digest 0.10's as well under the
+//! `digest-0-10` feature.
 //!
 //! ```rust
 //! use crc_turbo::{Digest, CrcAlgorithm::Crc32IsoHdlc};
@@ -738,9 +738,9 @@ macro_rules! impl_dyn_digest {
 #[cfg(feature = "alloc")]
 impl_dyn_digest!(DynDigest, InvalidBufferSize);
 
-// digest 0.11's `DynDigest`, alongside digest 0.10's, under the `digest-0-11` feature.
-#[cfg(feature = "digest-0-11")]
-impl_dyn_digest!(digest_0_11::DynDigest, digest_0_11::InvalidBufferSize);
+// digest 0.10's `DynDigest`, alongside digest 0.11's, under the `digest-0-10` feature.
+#[cfg(feature = "digest-0-10")]
+impl_dyn_digest!(digest_0_10::DynDigest, digest_0_10::InvalidBufferSize);
 
 impl Digest {
     /// Creates a new `Digest` instance for the specified CRC algorithm.
@@ -2746,13 +2746,13 @@ mod lib {
 
     /// digest 0.11's `DynDigest` gives the bytes digest 0.10's does, through a trait object and
     /// after a reset, for every algorithm.
-    #[cfg(feature = "digest-0-11")]
+    #[cfg(feature = "digest-0-10")]
     #[test]
     fn test_digest_0_11_matches_digest_0_10() {
         for config in TEST_ALL_CONFIGS {
-            let mut old: Box<dyn digest::DynDigest> = Box::new(Digest::new(config.get_algorithm()));
-            let mut new: Box<dyn digest_0_11::DynDigest> =
+            let mut old: Box<dyn digest_0_10::DynDigest> =
                 Box::new(Digest::new(config.get_algorithm()));
+            let mut new: Box<dyn digest::DynDigest> = Box::new(Digest::new(config.get_algorithm()));
             assert_eq!(new.output_size(), old.output_size());
 
             for _ in 0..2 {

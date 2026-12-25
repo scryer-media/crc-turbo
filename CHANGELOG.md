@@ -150,7 +150,7 @@ own changelog up to the fork point continues below, unchanged.
   default because its `DynDigest` impl is reached under the default
   features (`std` enables `alloc`), so moving the default to 0.11 changes a
   trait a consumer already uses without opting in, which is a breaking
-  change for 2.0. The update itself is crc-fast#46 by xtqqczze, for
+  change for 2.0, where it was made: see 2.0.0. The update itself is crc-fast#46 by xtqqczze, for
   crc-fast#44 by Nukesor; taking it as a second, opt-in implementation lets
   it ship in 1.11.
 
@@ -557,8 +557,8 @@ own changelog up to the fork point continues below, unchanged.
 
 A major version, for one change to an existing item: `CrcAlgorithm` is
 `#[non_exhaustive]` and has new variants, so a `match` on it outside this
-crate needs a wildcard arm. Nothing else in the 1.x API is removed or
-changed in type.
+crate needs a wildcard arm, and the `digest` trait a default build
+implements is digest 0.11's.
 
 A build without `std` runs the same kernels as a `std` build on x86, x86_64,
 aarch64 and 32-bit ARM. Which tier and kernel a `std` build selects is
@@ -636,6 +636,11 @@ unchanged, except that the AVX-512 tiers now require AVX512F to be reported.
 
 ### Changed with and without `std`
 
+- `Digest` implements digest 0.11's `DynDigest` under `alloc`, which `std`
+  enables, where it implemented digest 0.10's. digest 0.10's is implemented
+  as well under the new `digest-0-10` feature, and the `digest-0-11` feature
+  is gone. A consumer that uses `Digest` through digest 0.10's traits adds
+  `digest-0-10`; one that named `digest-0-11` drops it.
 - `CrcAlgorithm` is `#[non_exhaustive]` and has 24 more variants, declared
   after the existing ones, which keep their numbers. A `match` on it outside
   this crate needs a wildcard arm, and later additions will not break one
