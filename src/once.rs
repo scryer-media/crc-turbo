@@ -125,6 +125,7 @@ mod tests {
 
     /// Threads released together all get the one value, and its initializer ran once.
     #[test]
+    #[cfg_attr(target_family = "wasm", ignore = "spawns threads")]
     fn racing_callers_share_one_value() {
         let threads = if cfg!(miri) { 4 } else { 16 };
         let once = Arc::new(Once::new());
@@ -160,6 +161,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_family = "wasm", ignore = "spawns threads")]
     fn a_panicking_initializer_poisons_the_cell() {
         let once = Arc::new(Once::<u32>::new());
         let first = once.clone();
