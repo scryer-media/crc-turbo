@@ -559,6 +559,9 @@ own changelog up to the fork point continues below, unchanged.
   crc-fast's `alloc` brings digest 0.10, and `spin` is a dependency only of
   a build with `cache` and without `std`. crc-fast's deprecated
   `vpclmulqdq` and `optimize_crc32_*` features are removed. See 2.0.0.
+- The `arch` module, public in crc-fast, is private, and `CrcParams` and
+  `CrcKeysStorage` are `#[non_exhaustive]`, with `CrcParams::with_keys` for
+  a constant where crc-fast takes a struct literal. See 2.0.0.
 
 ## 2.0.0 - 2026-12-24
 
@@ -665,6 +668,16 @@ unchanged, except that the AVX-512 tiers now require AVX512F to be reported.
   names and every value.
 - The features `vpclmulqdq` and `optimize_crc32_*`, deprecated and without
   effect, are removed.
+- The `arch` module is private. It held the per-tier kernel types, which
+  implement a private trait and could not be used from outside, and the
+  table generators of the `generate-tables` tool.
+- `CrcParams` and `CrcKeysStorage` are `#[non_exhaustive]`: a `CrcParams` is
+  built by `CrcParams::new`, `CrcParams::try_new` or the new `const`
+  `CrcParams::with_keys`, not by a struct literal, and its fields are read
+  as before. `with_keys` takes folding keys generated earlier, so custom
+  parameters can be a constant; `get-custom-params` prints a call to it,
+  where it printed a struct literal that named a private function and left
+  a field out. `CrcKeysStorage::to_keys_array_23` is `const`.
 - `CrcAlgorithm` is `#[non_exhaustive]` and has 24 more variants, declared
   after the existing ones, which keep their numbers. A `match` on it outside
   this crate needs a wildcard arm, and later additions will not break one

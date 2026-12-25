@@ -286,7 +286,12 @@ use alloc::boxed::Box;
 use alloc::string::String;
 
 mod algorithm;
-pub mod arch;
+mod arch;
+/// The table generators, for the `generate-tables` tool. Not part of the API.
+#[doc(hidden)]
+pub mod __tables {
+    pub use crate::arch::software::{generate_table_u16, generate_table_u32, generate_table_u64};
+}
 mod cache;
 mod combine;
 pub use combine::CrcCombine;
@@ -434,10 +439,12 @@ pub enum CrcAlgorithm {
 /// This enum allows future expansion to support larger folding distances while maintaining
 /// backwards compatibility with existing const definitions.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum CrcKeysStorage {
     /// Current 23-key format for existing algorithms (supports up to 256-byte folding distances)
     KeysFold256([u64; 23]),
     /// Future 25-key format for potential expanded folding distances (testing purposes only)
+    #[doc(hidden)]
     KeysFutureTest([u64; 25]),
 }
 
@@ -507,12 +514,16 @@ impl CrcKeysStorage {
     /// For variants with more than 23 keys, only the first 23 are returned.
     /// For variants with fewer keys, remaining slots are filled with 0.
     #[inline(always)]
-    pub fn to_keys_array_23(self) -> [u64; 23] {
+    pub const fn to_keys_array_23(self) -> [u64; 23] {
         match self {
             CrcKeysStorage::KeysFold256(keys) => keys,
             CrcKeysStorage::KeysFutureTest(keys) => {
                 let mut result = [0u64; 23];
-                result.copy_from_slice(&keys[..23]);
+                let mut i = 0;
+                while i < 23 {
+                    result[i] = keys[i];
+                    i += 1;
+                }
                 result
             }
         }
@@ -541,7 +552,11 @@ impl PartialEq<CrcKeysStorage> for [u64; 23] {
 /// example `width` set to a value other than 5, 8, 16, 31, 32 or 64, or `poly` changed without new keys)
 /// can panic or give results that differ between CPUs. This is by design, so that checksumming
 /// pays for no validation.
+///
+/// The struct is `#[non_exhaustive]`: outside this crate it is built by [`CrcParams::new`],
+/// [`CrcParams::try_new`] or, for a constant, [`CrcParams::with_keys`], not by a struct literal.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct CrcParams {
     pub algorithm: CrcAlgorithm,
     pub name: &'static str,
