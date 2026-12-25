@@ -547,18 +547,26 @@ own changelog up to the fork point continues below, unchanged.
   `simd128`, and on the tables elsewhere; `CrcAlgorithm`, the C enum and the
   C header gain their variants, and `checksum_combine`, `CrcCombine` and
   `Digest` handle the narrow widths. By MuntasirSZN. See 2.0.0.
-- They sit behind the `narrow-widths` feature, which is a default feature,
-  so a build that turns it off carries none of their code or tables.
+- They sit behind the `narrow-widths` feature, which is not a default
+  feature, so a build that does not ask for it carries none of their code or
+  tables.
 - `CrcAlgorithm` is `#[non_exhaustive]`, which it is not in crc-fast: a
-  `match` on it needs a wildcard arm. The variants crc-fast has keep their
-  numbers. See 2.0.0.
+  `match` on it needs a wildcard arm. It has no `Crc32Custom` or
+  `Crc64Custom`, which crc-fast deprecated for `CrcCustom`. See 2.0.0.
+- The default features are `std` alone, where crc-fast's are `std`,
+  `panic-handler` and `ffi`, and a default build has no dependencies: the
+  `digest` traits are the `digest` (0.11) and `digest-0-10` features, where
+  crc-fast's `alloc` brings digest 0.10, and `spin` is a dependency only of
+  a build with `cache` and without `std`. crc-fast's deprecated
+  `vpclmulqdq` and `optimize_crc32_*` features are removed. See 2.0.0.
 
 ## 2.0.0 - 2026-12-24
 
-A major version, for one change to an existing item: `CrcAlgorithm` is
-`#[non_exhaustive]` and has new variants, so a `match` on it outside this
-crate needs a wildcard arm, and the `digest` trait a default build
-implements is digest 0.11's.
+A major version. A default build has the `std` feature only and no
+dependencies: the `digest` traits, the C functions and the panic handler are
+features to ask for. `CrcAlgorithm` is `#[non_exhaustive]`, and the
+deprecated variants and features are removed. See "Changed with and without
+`std`" for each change and what a consumer does about it.
 
 A build without `std` runs the same kernels as a `std` build on x86, x86_64,
 aarch64 and 32-bit ARM. Which tier and kernel a `std` build selects is
@@ -576,13 +584,12 @@ unchanged, except that the AVX-512 tiers now require AVX512F to be reported.
   (with `output_size` rounded up to whole bytes) support them. The software
   tables grow from fifty algorithms (664 KiB) to seventy-four (1,048 KiB).
   Contributed by MuntasirSZN, from their own fork of crc-fast.
-- New `narrow-widths` feature, a default feature that `ffi` enables too: the
-  CRC-5, CRC-8 and CRC-31 algorithms and custom parameters of those widths.
-  A build without it has the algorithms and widths of 1.13.0 and compiles
-  none of the narrow widths' `CrcAlgorithm` variants, kernels and tables
-  (384 KiB of stored tables); `CrcParams::try_new` returns
-  `UnsupportedWidth` for 5, 8 and 31 there. A dependency with
-  `default-features = false` names the feature to have them.
+- New `narrow-widths` feature, which `ffi` enables too: the CRC-5, CRC-8 and
+  CRC-31 algorithms and custom parameters of those widths. It is not a
+  default feature: a build without it has the algorithms and widths of
+  1.13.0 and compiles none of the narrow widths' `CrcAlgorithm` variants,
+  kernels and tables (384 KiB of stored tables); `CrcParams::try_new`
+  returns `UnsupportedWidth` for 5, 8 and 31 there.
 - `params_for_algorithm` and `width_for_algorithm` return an algorithm's
   catalogue parameters and width in bits; `try_params_for_algorithm` and
   `try_width_for_algorithm` return `MissingParams` for the `Custom`
@@ -636,11 +643,28 @@ unchanged, except that the AVX-512 tiers now require AVX512F to be reported.
 
 ### Changed with and without `std`
 
-- `Digest` implements digest 0.11's `DynDigest` under `alloc`, which `std`
-  enables, where it implemented digest 0.10's. digest 0.10's is implemented
-  as well under the new `digest-0-10` feature, and the `digest-0-11` feature
-  is gone. A consumer that uses `Digest` through digest 0.10's traits adds
-  `digest-0-10`; one that named `digest-0-11` drops it.
+- The default features are `std` alone, where they were `std`,
+  `panic-handler` and `ffi`. A consumer that calls the C functions from the
+  Rust crate adds `ffi`, and one that builds the library alone without `std`
+  adds `panic-handler`; `capi/` enables `ffi` itself.
+- The `digest` traits are behind features of their own, where `alloc`, and
+  so `std`, brought digest 0.10's: `digest` implements digest 0.11's
+  `DynDigest` for `Digest` and `digest-0-10` implements digest 0.10's. The
+  `digest-0-11` feature is gone. A consumer that uses `Digest` through
+  digest 0.10's traits adds `digest-0-10`; one that named `digest-0-11`
+  names `digest`.
+- No build depends on `spin` except one with `cache` and without `std`,
+  which keeps it for the cache's locks beside `hashbrown`. It was a
+  dependency of every build for x86, x86_64 and aarch64, though only a
+  build without `std` used it. Those builds now make their one-time values
+  (the CPU's features, the kernels chosen for it and the tables of
+  `generated-tables` and checksum combining) in a cell of this crate's own.
+- The `Crc32Custom` and `Crc64Custom` variants of `CrcAlgorithm`, deprecated
+  since 1.9.0, are removed; `CrcCustom` is the one custom variant. The
+  variants declared after them have new numbers. The C enum keeps both
+  names and every value.
+- The features `vpclmulqdq` and `optimize_crc32_*`, deprecated and without
+  effect, are removed.
 - `CrcAlgorithm` is `#[non_exhaustive]` and has 24 more variants, declared
   after the existing ones, which keep their numbers. A `match` on it outside
   this crate needs a wildcard arm, and later additions will not break one

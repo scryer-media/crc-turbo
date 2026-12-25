@@ -142,12 +142,17 @@ jobs:
         run: cargo clippy --locked --lib --no-default-features --features cache,narrow-widths -- -D warnings
       - name: generated tables without std
         run: cargo clippy --locked --lib --no-default-features --features generated-tables,narrow-widths -- -D warnings
-      # The builds above name the narrow widths, which a build without default features
-      # leaves out; these are the builds without them.
+      # The builds above name the narrow widths, which are not a default feature; these
+      # are the builds without them.
       - name: Without the narrow widths
         run: cargo clippy --locked --all-targets --no-default-features --features std,cli -- -D warnings
       - name: Without the narrow widths or std
         run: cargo clippy --locked --lib --no-default-features -- -D warnings
+      # Each digest major alone: all features has both, the default neither.
+      - name: digest 0.11 alone, without std
+        run: cargo clippy --locked --lib --no-default-features --features digest -- -D warnings
+      - name: digest 0.10 alone
+        run: cargo clippy --locked --all-targets --features digest-0-10 -- -D warnings
 
   docs:
     name: docs
@@ -631,15 +636,15 @@ jobs:
           else
             cargo test --locked --target "$TARGET" --no-fail-fast
           fi
-      - name: Test with cache, generated tables and digest 0.10
+      - name: Test with cache, generated tables, both digests and the narrow widths
         run: |
           set -euo pipefail
           if [ "$TARGET" = wasm32-unknown-emscripten ]; then
             cargo test --locked --target "$TARGET" --lib --tests --no-fail-fast \
-              --features cache,generated-tables,digest-0-10
+              --features cache,generated-tables,digest,digest-0-10,narrow-widths
           else
             cargo test --locked --target "$TARGET" --no-fail-fast \
-              --features cache,generated-tables,digest-0-10
+              --features cache,generated-tables,digest,digest-0-10,narrow-widths
           fi
       - name: Test custom parameters without alloc
         run: cargo test --locked --target "$TARGET" --no-default-features --features narrow-widths --test no_alloc_tests
@@ -649,12 +654,12 @@ jobs:
         if: matrix.target != 'wasm32-unknown-emscripten'
         env:
           RUSTFLAGS: -C target-feature=+simd128
-        run: cargo test --locked --target "$TARGET" --lib --no-fail-fast
+        run: cargo test --locked --target "$TARGET" --lib --no-fail-fast --features narrow-widths
       - name: Clippy with simd128
         if: matrix.target == 'wasm32-wasip1'
         env:
           RUSTFLAGS: -C target-feature=+simd128
-        run: cargo clippy --locked --lib --target "$TARGET" -- -D warnings
+        run: cargo clippy --locked --lib --target "$TARGET" --features narrow-widths -- -D warnings
 
   # A short run of every target on both architectures with accelerated tiers.
   # A crash fails the lane; the input is kept as an artifact.

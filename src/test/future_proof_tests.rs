@@ -72,12 +72,11 @@ fn test_crc_keys_storage_bounds_checking() {
 }
 
 #[test]
-#[allow(deprecated)]
 fn test_crc_params_get_key_checked() {
     // Create test CrcParams with 23-key storage
     let keys_23 = [42u64; 23];
     let params_23 = CrcParams {
-        algorithm: CrcAlgorithm::Crc32Custom,
+        algorithm: CrcAlgorithm::CrcCustom,
         name: "Test CRC",
         width: 32,
         poly: 0x1EDC6F41,
@@ -120,7 +119,7 @@ fn test_crc_params_get_key_checked() {
     // Create test CrcParams with 25-key storage
     let keys_25 = [84u64; 25];
     let params_25 = CrcParams {
-        algorithm: CrcAlgorithm::Crc64Custom,
+        algorithm: CrcAlgorithm::CrcCustom,
         name: "Test CRC 64",
         width: 64,
         poly: 0x42F0E1EBA9EA3693,
@@ -162,7 +161,6 @@ fn test_crc_params_get_key_checked() {
 }
 
 #[test]
-#[allow(deprecated)]
 fn test_key_count_returns_correct_values() {
     // Test KeysFold256 variant
     let keys_23 = [1u64; 23];
@@ -174,7 +172,7 @@ fn test_key_count_returns_correct_values() {
     );
 
     let params_23 = CrcParams {
-        algorithm: CrcAlgorithm::Crc32Custom,
+        algorithm: CrcAlgorithm::CrcCustom,
         name: "Test CRC",
         width: 32,
         poly: 0x1EDC6F41,
@@ -202,7 +200,7 @@ fn test_key_count_returns_correct_values() {
     );
 
     let params_25 = CrcParams {
-        algorithm: CrcAlgorithm::Crc64Custom,
+        algorithm: CrcAlgorithm::CrcCustom,
         name: "Test CRC 64",
         width: 64,
         poly: 0x42F0E1EBA9EA3693,
@@ -222,12 +220,11 @@ fn test_key_count_returns_correct_values() {
 }
 
 #[test]
-#[allow(deprecated)]
 fn test_crc_params_get_key_bounds_checking() {
     // Create test CrcParams with 23-key storage
     let keys_23 = [99u64; 23];
     let params_23 = CrcParams {
-        algorithm: CrcAlgorithm::Crc32Custom,
+        algorithm: CrcAlgorithm::CrcCustom,
         name: "Test CRC",
         width: 32,
         poly: 0x1EDC6F41,
@@ -269,14 +266,13 @@ fn test_crc_params_get_key_bounds_checking() {
 }
 
 #[test]
-#[allow(deprecated)]
 fn test_third_party_const_definitions_compatibility() {
     // Mock third-party const definitions using the new format
     // These simulate how third-party applications would define custom CrcParams
 
     // Mock third-party CRC-32 definition (similar to existing library constants)
     const MOCK_THIRD_PARTY_CRC32: CrcParams = CrcParams {
-        algorithm: CrcAlgorithm::Crc32Custom,
+        algorithm: CrcAlgorithm::CrcCustom,
         name: "Mock Third Party CRC-32",
         width: 32,
         poly: 0x1EDC6F41,
@@ -315,7 +311,7 @@ fn test_third_party_const_definitions_compatibility() {
 
     // Mock third-party CRC-64 definition
     const MOCK_THIRD_PARTY_CRC64: CrcParams = CrcParams {
-        algorithm: CrcAlgorithm::Crc64Custom,
+        algorithm: CrcAlgorithm::CrcCustom,
         name: "Mock Third Party CRC-64",
         width: 64,
         poly: 0x42F0E1EBA9EA3693,
@@ -389,7 +385,6 @@ fn test_third_party_const_definitions_compatibility() {
 
 #[test]
 #[allow(clippy::needless_range_loop)] // Intentionally testing indexed key access patterns
-#[allow(deprecated)]
 fn test_existing_key_access_patterns_continue_to_work() {
     // Test that common key access patterns used by existing code continue to work
 
@@ -420,7 +415,7 @@ fn test_existing_key_access_patterns_continue_to_work() {
     ];
 
     let params = CrcParams {
-        algorithm: CrcAlgorithm::Crc32Custom,
+        algorithm: CrcAlgorithm::CrcCustom,
         name: "Test Pattern Access",
         width: 32,
         poly: 0x1EDC6F41,
@@ -484,7 +479,6 @@ fn test_existing_key_access_patterns_continue_to_work() {
 
 #[test]
 #[allow(clippy::needless_range_loop)] // Intentionally testing indexed key access for backwards compatibility
-#[allow(deprecated)]
 fn test_backwards_compatibility_throughout_migration_phases() {
     // This test simulates the migration phases to ensure backwards compatibility
 
@@ -504,7 +498,7 @@ fn test_backwards_compatibility_throughout_migration_phases() {
 
     // Phase 3: New CrcKeysStorage-based access
     let params = CrcParams {
-        algorithm: CrcAlgorithm::Crc64Custom,
+        algorithm: CrcAlgorithm::CrcCustom,
         name: "Migration Test",
         width: 64,
         poly: 0x42F0E1EBA9EA3693,
@@ -562,7 +556,6 @@ fn test_backwards_compatibility_throughout_migration_phases() {
 
 #[test]
 #[allow(clippy::needless_range_loop)] // Intentionally testing indexed access performance
-#[allow(deprecated)]
 fn test_key_access_performance_matches_direct_array_access() {
     // This test verifies that CrcKeysStorage key access has zero runtime overhead
     // compared to direct array access. While we can't easily measure exact timing
@@ -598,7 +591,7 @@ fn test_key_access_performance_matches_direct_array_access() {
     let storage = CrcKeysStorage::from_keys_fold_256(test_keys);
 
     let params = CrcParams {
-        algorithm: CrcAlgorithm::Crc32Custom,
+        algorithm: CrcAlgorithm::CrcCustom,
         name: "Performance Test",
         width: 32,
         poly: 0x1EDC6F41,
@@ -702,7 +695,6 @@ fn test_crc_calculation_performance_before_and_after_changes() {
 }
 
 #[test]
-#[allow(deprecated)]
 fn test_memory_usage_impact_of_enum_based_storage() {
     // Test that enum-based storage doesn't significantly increase memory usage
     use std::mem;
@@ -739,7 +731,7 @@ fn test_memory_usage_impact_of_enum_based_storage() {
 
     // Test CrcParams memory usage
     let params_23 = CrcParams {
-        algorithm: CrcAlgorithm::Crc32Custom,
+        algorithm: CrcAlgorithm::CrcCustom,
         name: "Memory Test 23",
         width: 32,
         poly: 0x1EDC6F41,
@@ -753,7 +745,7 @@ fn test_memory_usage_impact_of_enum_based_storage() {
     };
 
     let params_25 = CrcParams {
-        algorithm: CrcAlgorithm::Crc64Custom,
+        algorithm: CrcAlgorithm::CrcCustom,
         name: "Memory Test 25",
         width: 64,
         poly: 0x42F0E1EBA9EA3693,
@@ -899,7 +891,6 @@ fn test_compiler_optimizations_eliminate_enum_dispatch() {
 }
 #[test]
 #[allow(clippy::needless_range_loop)] // Intentionally testing indexed key access for future variant
-#[allow(deprecated)]
 fn test_create_crc_params_using_keys_future_test_variant() {
     // Create test CrcParams using KeysFutureTest variant with 25 keys
     let test_keys_25 = [
@@ -931,7 +922,7 @@ fn test_create_crc_params_using_keys_future_test_variant() {
     ];
 
     let future_params = CrcParams {
-        algorithm: CrcAlgorithm::Crc64Custom,
+        algorithm: CrcAlgorithm::CrcCustom,
         name: "Future Test CRC-64",
         width: 64,
         poly: 0x42F0E1EBA9EA3693,
@@ -991,7 +982,6 @@ fn test_create_crc_params_using_keys_future_test_variant() {
 }
 
 #[test]
-#[allow(deprecated)]
 fn test_code_gracefully_handles_different_key_array_sizes() {
     // Test that the same code can handle both 23-key and 25-key variants gracefully
 
@@ -999,7 +989,7 @@ fn test_code_gracefully_handles_different_key_array_sizes() {
     let keys_25 = [0xFEDCBA0987654321u64; 25];
 
     let params_23 = CrcParams {
-        algorithm: CrcAlgorithm::Crc32Custom,
+        algorithm: CrcAlgorithm::CrcCustom,
         name: "23-Key Test",
         width: 32,
         poly: 0x1EDC6F41,
@@ -1013,7 +1003,7 @@ fn test_code_gracefully_handles_different_key_array_sizes() {
     };
 
     let params_25 = CrcParams {
-        algorithm: CrcAlgorithm::Crc64Custom,
+        algorithm: CrcAlgorithm::CrcCustom,
         name: "25-Key Test",
         width: 64,
         poly: 0x42F0E1EBA9EA3693,
@@ -1082,7 +1072,6 @@ fn test_code_gracefully_handles_different_key_array_sizes() {
 }
 
 #[test]
-#[allow(deprecated)]
 fn test_expansion_to_larger_key_arrays_works_as_designed() {
     // Test that the design supports expansion to larger key arrays
 
@@ -1119,7 +1108,7 @@ fn test_expansion_to_larger_key_arrays_works_as_designed() {
     ];
 
     let original_params = CrcParams {
-        algorithm: CrcAlgorithm::Crc32Custom,
+        algorithm: CrcAlgorithm::CrcCustom,
         name: "Original CRC",
         width: 32,
         poly: 0x1EDC6F41,
@@ -1133,7 +1122,7 @@ fn test_expansion_to_larger_key_arrays_works_as_designed() {
     };
 
     let expanded_params = CrcParams {
-        algorithm: CrcAlgorithm::Crc64Custom,
+        algorithm: CrcAlgorithm::CrcCustom,
         name: "Expanded CRC",
         width: 64,
         poly: 0x42F0E1EBA9EA3693,
@@ -1240,7 +1229,6 @@ fn test_expansion_to_larger_key_arrays_works_as_designed() {
 }
 
 #[test]
-#[allow(deprecated)]
 fn test_future_expansion_backwards_compatibility() {
     // Test that future expansion maintains backwards compatibility
 
@@ -1279,7 +1267,7 @@ fn test_future_expansion_backwards_compatibility() {
     // Test with original 23-key params
     let keys_23 = [0xABCDEF0123456789u64; 23];
     let params_23 = CrcParams {
-        algorithm: CrcAlgorithm::Crc32Custom,
+        algorithm: CrcAlgorithm::CrcCustom,
         name: "Backwards Compat Test 23",
         width: 32,
         poly: 0x1EDC6F41,
@@ -1295,7 +1283,7 @@ fn test_future_expansion_backwards_compatibility() {
     // Test with expanded 25-key params
     let keys_25 = [0xABCDEF0123456789u64; 25];
     let params_25 = CrcParams {
-        algorithm: CrcAlgorithm::Crc64Custom,
+        algorithm: CrcAlgorithm::CrcCustom,
         name: "Backwards Compat Test 25",
         width: 64,
         poly: 0x42F0E1EBA9EA3693,
@@ -1373,12 +1361,11 @@ mod ffi_tests {
     use crate::{CrcAlgorithm, CrcKeysStorage, CrcParams};
 
     #[test]
-    #[allow(deprecated)]
     fn test_ffi_conversion_23_keys() {
         // Test conversion between CrcParams and CrcTurboParams for 23-key variant
         let keys_23 = [0x1234567890ABCDEFu64; 23];
         let original_params = CrcParams {
-            algorithm: CrcAlgorithm::Crc32Custom,
+            algorithm: CrcAlgorithm::CrcCustom,
             name: "FFI Test 23",
             width: 32,
             poly: 0x1EDC6F41,
@@ -1446,12 +1433,11 @@ mod ffi_tests {
     }
 
     #[test]
-    #[allow(deprecated)]
     fn test_ffi_conversion_25_keys() {
         // Test conversion between CrcParams and CrcTurboParams for 25-key variant
         let keys_25 = [0xFEDCBA0987654321u64; 25];
         let original_params = CrcParams {
-            algorithm: CrcAlgorithm::Crc64Custom,
+            algorithm: CrcAlgorithm::CrcCustom,
             name: "FFI Test 25",
             width: 64,
             poly: 0x42F0E1EBA9EA3693,
@@ -1504,12 +1490,11 @@ mod ffi_tests {
     }
 
     #[test]
-    #[allow(deprecated)]
     fn test_ffi_pointer_stability() {
         // Test that key pointers remain stable across multiple conversions
         let keys_23 = [0x1111111111111111u64; 23];
         let params = CrcParams {
-            algorithm: CrcAlgorithm::Crc32Custom,
+            algorithm: CrcAlgorithm::CrcCustom,
             name: "Stability Test",
             width: 32,
             poly: 0x1EDC6F41,
@@ -1539,7 +1524,7 @@ mod ffi_tests {
         // Test that different key sets get different pointers
         let different_keys = [0x2222222222222222u64; 23];
         let different_params = CrcParams {
-            algorithm: CrcAlgorithm::Crc32Custom,
+            algorithm: CrcAlgorithm::CrcCustom,
             name: "Different Test",
             width: 32,
             poly: 0x1EDC6F41,
@@ -1560,12 +1545,11 @@ mod ffi_tests {
     }
 
     #[test]
-    #[allow(deprecated)]
     fn test_ffi_memory_safety() {
         // Test that FFI conversions are memory safe
         let keys_23 = [0xAAAAAAAAAAAAAAAAu64; 23];
         let params = CrcParams {
-            algorithm: CrcAlgorithm::Crc32Custom,
+            algorithm: CrcAlgorithm::CrcCustom,
             name: "Memory Safety Test",
             width: 32,
             poly: 0x1EDC6F41,
@@ -1618,14 +1602,13 @@ mod ffi_tests {
     }
 
     #[test]
-    #[allow(deprecated)]
     fn test_ffi_different_key_counts() {
         // Test FFI with different key count scenarios
 
         // Test 23-key variant
         let keys_23 = [0x1111111111111111u64; 23];
         let params_23 = CrcParams {
-            algorithm: CrcAlgorithm::Crc32Custom,
+            algorithm: CrcAlgorithm::CrcCustom,
             name: "23-Key FFI Test",
             width: 32,
             poly: 0x1EDC6F41,
@@ -1641,7 +1624,7 @@ mod ffi_tests {
         // Test 25-key variant
         let keys_25 = [0x2222222222222222u64; 25];
         let params_25 = CrcParams {
-            algorithm: CrcAlgorithm::Crc64Custom,
+            algorithm: CrcAlgorithm::CrcCustom,
             name: "25-Key FFI Test",
             width: 64,
             poly: 0x42F0E1EBA9EA3693,

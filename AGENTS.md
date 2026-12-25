@@ -49,7 +49,8 @@ major version and a reason, not convenience.
   `feature_detection.rs` comes with selection tests for the CPUs on either
   side of it, and with a benchmark of the tiers it should not move.
 - `unsafe` is confined to the architecture modules, the C library
-  (`src/ffi.rs`) and the places upstream already has it. Every block calling
+  (`src/ffi.rs`), the one-time cell of a build without `std`
+  (`src/once.rs`) and the places upstream already has it. Every block calling
   an intrinsic is reached only through a function with the matching
   `#[target_feature]`, after detection. The one exception is inline asm that
   has to inline into a caller built without the feature, where a

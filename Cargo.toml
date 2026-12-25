@@ -35,16 +35,13 @@ name = "crc_turbo"
 bench = true
 
 [dependencies]
-# We use digest with default-features = false and features = ["alloc"] to enable heap allocation support in no_std
-# environments. This configuration is safe because the alloc feature in digest does not depend on its default features
-# as of digest v0.10.
+# The RustCrypto `digest` traits, for the `digest` and `digest-0-10` features. Both are built with
+# default-features = false and features = ["alloc"], which does not need std.
 digest = { version = "0.11", optional = true, default-features = false, features = ["alloc"] }
-# digest 0.10, for the `digest-0-10` feature. Renamed so both majors can be implemented at once.
+# digest 0.10, renamed so both majors can be implemented at once.
 digest_0_10 = { package = "digest", version = "0.10", optional = true, default-features = false, features = ["alloc"] }
 
-# no_std support
-# spin is optional - only needed on architectures with SIMD (for feature detection)
-# or when cache feature is enabled
+# The locks of the custom-parameter caches in a build with `cache` and without `std`.
 spin = { version = "0.10.1", default-features = false, features = [
     "once",
     "rwlock",
@@ -54,31 +51,6 @@ spin = { version = "0.10.1", default-features = false, features = [
 
 # hashbrown is only needed when caching is enabled in no_std
 hashbrown = { version = "0.16.0", optional = true }
-
-# Target-specific dependencies: spin is needed for feature detection on SIMD-capable architectures
-[target.'cfg(target_arch = "aarch64")'.dependencies]
-spin = { version = "0.10.1", default-features = false, features = [
-    "once",
-    "rwlock",
-    "mutex",
-    "spin_mutex",
-] }
-
-[target.'cfg(target_arch = "x86")'.dependencies]
-spin = { version = "0.10.1", default-features = false, features = [
-    "once",
-    "rwlock",
-    "mutex",
-    "spin_mutex",
-] }
-
-[target.'cfg(target_arch = "x86_64")'.dependencies]
-spin = { version = "0.10.1", default-features = false, features = [
-    "once",
-    "rwlock",
-    "mutex",
-    "spin_mutex",
-] }
 
 [dev-dependencies]
 crc = "3.4"
@@ -132,25 +104,27 @@ required-features = ["alloc"]
 
 [features]
 # default features
-default = ["std", "panic-handler", "ffi", "narrow-widths"]
+default = ["std"]
 std = ["alloc"] # std implies alloc is available
-alloc = ["digest"] # marker feature for heap allocation support
-# Provides a panic handler (and, with alloc, a stub allocator) in a no_std build. Only a final
-# artifact needs one; a library dependency no longer does, so an embedded application leaves
-# this off and brings its own. Kept, and default, for compatibility with crc-fast.
-panic-handler = []
-# The C functions declared in libcrc_turbo.h. `capi/` builds them into the shared and static
-# libraries. Default for compatibility with crc-fast. Needs `std`, which it now enables.
-ffi = ["std", "narrow-widths"]
-# The CRC-5, CRC-8 and CRC-31 algorithms and custom parameters of those widths. Default; a build
-# without it has the CRC-16, CRC-32 and CRC-64 algorithms only, as before 2.0.0, and compiles
-# and stores none of the narrow widths' kernels and tables. `ffi` enables it, so that the C enum
-# is the same in every build.
-narrow-widths = []
+alloc = [] # marker feature for heap allocation support
 
 # optional features
+# Provides a panic handler (and, with alloc, a stub allocator) in a no_std build, for building
+# the library alone as a final artifact. A library dependency and an embedded application leave
+# it off; the application brings its own.
+panic-handler = []
+# The C functions declared in libcrc_turbo.h. `capi/` builds them into the shared and static
+# libraries. Needs `std`, which it enables.
+ffi = ["std", "narrow-widths"]
+# The CRC-5, CRC-8 and CRC-31 algorithms and custom parameters of those widths. A build without
+# it has the CRC-16, CRC-32 and CRC-64 algorithms only, and compiles and stores none of the
+# narrow widths' kernels and tables. `ffi` enables it, so that the C enum is the same in every
+# build.
+narrow-widths = []
 cli = ["std"] # command line interface binaries (checksum, arch-check, get-custom-params)
-# Implements digest 0.10's `DynDigest` for `Digest` as well as digest 0.11's, which `alloc` brings.
+# Implements digest 0.11's `DynDigest` for `Digest`.
+digest = ["alloc", "dep:digest"]
+# Implements digest 0.10's `DynDigest` for `Digest`. Both can be enabled at once.
 digest-0-10 = ["alloc", "dep:digest_0_10"]
 cache = [
     "alloc",
@@ -159,26 +133,15 @@ cache = [
 ] # no_std caching requires alloc + hashbrown HashMap + spin for synchronization
 # Generate each built-in algorithm's 16-slice table on first use instead of storing all of them in
 # the binary. For size-constrained targets; costs one table build per algorithm on first use.
-generated-tables = ["alloc", "spin"]
+generated-tables = ["alloc"]
 # Without `std`, on aarch64 and 32-bit arm Linux and Android, reads the CPU's features with libc's
 # `getauxval` in place of `/proc/self/auxv`, which is read without it. For a program that runs where
 # `/proc` is not available; it has to link a libc that has `getauxval`. With `std`, and on every
 # other target, it changes nothing.
 getauxval = []
 
-# the features below are deprecated, aren't in use, and will be removed in the next MAJOR version (v2)
-vpclmulqdq = [] # deprecated, VPCLMULQDQ stabilized in Rust 1.89.0
-optimize_crc32_auto = [] # deprecated
-optimize_crc32_neon_eor3_v9s3x2e_s3 = [] # deprecated
-optimize_crc32_neon_v12e_v1 = [] # deprecated
-optimize_crc32_neon_v3s4x2e_v2 = [] # deprecated
-optimize_crc32_neon_blended = [] # deprecated
-optimize_crc32_avx512_vpclmulqdq_v3x2 = [] # deprecated
-optimize_crc32_avx512_v4s3x3 = [] # deprecated
-optimize_crc32_sse_v4s3x3 = [] # deprecated
-
 [package.metadata.docs.rs]
-features = ["std"]
+features = ["std", "narrow-widths", "digest"]
 rustdoc-args = ["--cfg", "docsrs"]
 
 [[test]]

@@ -254,7 +254,6 @@ pub enum CrcTurboAlgorithm {
 }
 
 // Convert from FFI enum to internal enum
-#[allow(deprecated)]
 impl From<CrcTurboAlgorithm> for CrcAlgorithm {
     fn from(value: CrcTurboAlgorithm) -> Self {
         match value {
@@ -319,7 +318,7 @@ impl From<CrcTurboAlgorithm> for CrcAlgorithm {
             CrcTurboAlgorithm::Crc32Bzip2 => CrcAlgorithm::Crc32Bzip2,
             CrcTurboAlgorithm::Crc32CdRomEdc => CrcAlgorithm::Crc32CdRomEdc,
             CrcTurboAlgorithm::Crc32Cksum => CrcAlgorithm::Crc32Cksum,
-            CrcTurboAlgorithm::Crc32Custom => CrcAlgorithm::Crc32Custom,
+            CrcTurboAlgorithm::Crc32Custom => CrcAlgorithm::CrcCustom,
             CrcTurboAlgorithm::Crc32Iscsi => CrcAlgorithm::Crc32Iscsi,
             CrcTurboAlgorithm::Crc32IsoHdlc => CrcAlgorithm::Crc32IsoHdlc,
             CrcTurboAlgorithm::Crc32Jamcrc => CrcAlgorithm::Crc32Jamcrc,
@@ -327,7 +326,7 @@ impl From<CrcTurboAlgorithm> for CrcAlgorithm {
             CrcTurboAlgorithm::Crc32Mpeg2 => CrcAlgorithm::Crc32Mpeg2,
             CrcTurboAlgorithm::Crc32Xfer => CrcAlgorithm::Crc32Xfer,
             CrcTurboAlgorithm::CrcCustom => CrcAlgorithm::CrcCustom,
-            CrcTurboAlgorithm::Crc64Custom => CrcAlgorithm::Crc64Custom,
+            CrcTurboAlgorithm::Crc64Custom => CrcAlgorithm::CrcCustom,
             CrcTurboAlgorithm::Crc64Ecma182 => CrcAlgorithm::Crc64Ecma182,
             CrcTurboAlgorithm::Crc64GoIso => CrcAlgorithm::Crc64GoIso,
             CrcTurboAlgorithm::Crc64Ms => CrcAlgorithm::Crc64Ms,
@@ -439,7 +438,6 @@ impl From<CrcTurboParams> for CrcParams {
 }
 
 // Convert from internal struct to FFI struct
-#[allow(deprecated)]
 impl From<CrcParams> for CrcTurboParams {
     fn from(params: CrcParams) -> Self {
         // Create stable key pointer for FFI usage
@@ -508,7 +506,6 @@ impl From<CrcParams> for CrcTurboParams {
                 CrcAlgorithm::Crc32Bzip2 => CrcTurboAlgorithm::Crc32Bzip2,
                 CrcAlgorithm::Crc32CdRomEdc => CrcTurboAlgorithm::Crc32CdRomEdc,
                 CrcAlgorithm::Crc32Cksum => CrcTurboAlgorithm::Crc32Cksum,
-                CrcAlgorithm::Crc32Custom => CrcTurboAlgorithm::Crc32Custom,
                 CrcAlgorithm::Crc32Iscsi => CrcTurboAlgorithm::Crc32Iscsi,
                 CrcAlgorithm::Crc32IsoHdlc => CrcTurboAlgorithm::Crc32IsoHdlc,
                 CrcAlgorithm::Crc32Jamcrc => CrcTurboAlgorithm::Crc32Jamcrc,
@@ -516,7 +513,6 @@ impl From<CrcParams> for CrcTurboParams {
                 CrcAlgorithm::Crc32Mpeg2 => CrcTurboAlgorithm::Crc32Mpeg2,
                 CrcAlgorithm::Crc32Xfer => CrcTurboAlgorithm::Crc32Xfer,
                 CrcAlgorithm::CrcCustom => CrcTurboAlgorithm::CrcCustom,
-                CrcAlgorithm::Crc64Custom => CrcTurboAlgorithm::Crc64Custom,
                 CrcAlgorithm::Crc64Ecma182 => CrcTurboAlgorithm::Crc64Ecma182,
                 CrcAlgorithm::Crc64GoIso => CrcTurboAlgorithm::Crc64GoIso,
                 CrcAlgorithm::Crc64Ms => CrcTurboAlgorithm::Crc64Ms,

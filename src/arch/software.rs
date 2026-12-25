@@ -365,7 +365,6 @@ static CUSTOM_SCALED_CACHE: Once<Mutex<HashMap<CrcScaledKey, CrcScaledCacheValue
 // ============================================================================
 
 #[allow(unused)]
-#[allow(deprecated)]
 pub(crate) fn update(state: u64, data: &[u8], params: &CrcParams) -> u64 {
     match params.width {
         #[cfg(feature = "narrow-widths")]
@@ -1115,8 +1114,7 @@ fn builtin_table_u32(algorithm: CrcAlgorithm) -> Option<(&'static [[u32; 256]; 1
         CrcAlgorithm::Crc32Mef => (&tables::crc32::CRC32_MEF_TABLE, true),
         CrcAlgorithm::Crc32Mpeg2 => (&tables::crc32::CRC32_MPEG_2_TABLE, false),
         CrcAlgorithm::Crc32Xfer => (&tables::crc32::CRC32_XFER_TABLE, false),
-        #[allow(deprecated)]
-        CrcAlgorithm::Crc32Custom | CrcAlgorithm::CrcCustom => return None,
+        CrcAlgorithm::CrcCustom => return None,
         _ => panic!("Invalid algorithm for u32 CRC"),
     })
 }
@@ -1238,8 +1236,7 @@ fn builtin_table_u64(algorithm: CrcAlgorithm) -> Option<(&'static [[u64; 256]; 1
         CrcAlgorithm::Crc64Redis => (&tables::crc64::CRC64_REDIS_TABLE, true),
         CrcAlgorithm::Crc64We => (&tables::crc64::CRC64_WE_TABLE, false),
         CrcAlgorithm::Crc64Xz => (&tables::crc64::CRC64_XZ_TABLE, true),
-        #[allow(deprecated)]
-        CrcAlgorithm::Crc64Custom | CrcAlgorithm::CrcCustom => return None,
+        CrcAlgorithm::CrcCustom => return None,
         _ => panic!("Invalid algorithm for u64 CRC"),
     })
 }
@@ -1347,7 +1344,7 @@ mod generated {
     #[cfg(feature = "std")]
     type Slot<T> = std::sync::OnceLock<Box<T>>;
     #[cfg(not(feature = "std"))]
-    type Slot<T> = spin::Once<Box<T>>;
+    type Slot<T> = crate::once::Once<Box<T>>;
 
     static U16: [Slot<[[u16; 256]; 16]>; SLOTS] = [const { Slot::new() }; SLOTS];
     static U32: [Slot<[[u32; 256]; 16]>; SLOTS] = [const { Slot::new() }; SLOTS];
@@ -1417,27 +1414,17 @@ fn builtin_table_u16(algorithm: CrcAlgorithm) -> Option<(&'static [[u16; 256]; 1
 /// The table of a built-in CRC-32 algorithm, generated on first use, and whether it is
 /// reflected, or `None` for custom parameters.
 #[cfg(feature = "generated-tables")]
-#[allow(deprecated)]
 #[inline(always)]
 fn builtin_table_u32(algorithm: CrcAlgorithm) -> Option<(&'static [[u32; 256]; 16], bool)> {
-    (!matches!(
-        algorithm,
-        CrcAlgorithm::Crc32Custom | CrcAlgorithm::CrcCustom
-    ))
-    .then(|| generated::u32(algorithm))
+    (!matches!(algorithm, CrcAlgorithm::CrcCustom)).then(|| generated::u32(algorithm))
 }
 
 /// The table of a built-in CRC-64 algorithm, generated on first use, and whether it is
 /// reflected, or `None` for custom parameters.
 #[cfg(feature = "generated-tables")]
-#[allow(deprecated)]
 #[inline(always)]
 fn builtin_table_u64(algorithm: CrcAlgorithm) -> Option<(&'static [[u64; 256]; 16], bool)> {
-    (!matches!(
-        algorithm,
-        CrcAlgorithm::Crc64Custom | CrcAlgorithm::CrcCustom
-    ))
-    .then(|| generated::u64(algorithm))
+    (!matches!(algorithm, CrcAlgorithm::CrcCustom)).then(|| generated::u64(algorithm))
 }
 
 // ============================================================================

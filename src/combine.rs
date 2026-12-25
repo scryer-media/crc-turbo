@@ -241,7 +241,7 @@ mod powers {
     #[cfg(feature = "std")]
     type Slot = std::sync::OnceLock<Box<Powers>>;
     #[cfg(not(feature = "std"))]
-    type Slot = spin::Once<Box<Powers>>;
+    type Slot = crate::once::Once<Box<Powers>>;
 
     #[allow(clippy::declare_interior_mutable_const)]
     const EMPTY: Slot = Slot::new();
@@ -249,12 +249,8 @@ mod powers {
 
     /// The table for `params`' algorithm, when it is a built-in one and `params` still describes
     /// it. Parameters built by hand under a built-in name fall back to plain square-and-multiply.
-    #[allow(deprecated)]
     pub(super) fn get(params: &CrcParams) -> Option<&'static Powers> {
-        if matches!(
-            params.algorithm,
-            CrcAlgorithm::CrcCustom | CrcAlgorithm::Crc32Custom | CrcAlgorithm::Crc64Custom
-        ) {
+        if matches!(params.algorithm, CrcAlgorithm::CrcCustom) {
             return None;
         }
 
