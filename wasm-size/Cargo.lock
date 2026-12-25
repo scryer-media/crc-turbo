@@ -4,10 +4,7 @@ version = 4
 
 [[package]]
 name = "crc-turbo"
-version = "1.14.0"
-dependencies = [
- "spin",
-]
+version = "2.0.0"
 
 [[package]]
 name = "crc-turbo-wasm-size"
@@ -15,9 +12,3 @@ version = "0.0.0"
 dependencies = [
  "crc-turbo",
 ]
-
-[[package]]
-name = "spin"
-version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "023a211cb3138dbc438680b32560ad89f699977624c9f8dbb95a47d5b4c07dd3"

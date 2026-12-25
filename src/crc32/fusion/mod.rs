@@ -194,7 +194,7 @@ static ISCSI_PLAN: std::sync::OnceLock<Option<x86::IscsiPlan>> = std::sync::Once
     not(feature = "std"),
     any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64")
 ))]
-static ISCSI_PLAN: spin::Once<Option<x86::IscsiPlan>> = spin::Once::new();
+static ISCSI_PLAN: crate::once::Once<Option<x86::IscsiPlan>> = crate::once::Once::new();
 
 /// Makes the plan with `make` unless it is made already.
 #[cfg(any(crc_turbo_arch = "x86", crc_turbo_arch = "x86_64"))]

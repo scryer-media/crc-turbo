@@ -41,9 +41,9 @@
 //!
 //! ## Digest
 //!
-//! Implements digest 0.10's [`DynDigest`](https://docs.rs/digest/0.10/digest/trait.DynDigest.html)
-//! trait for easier integration with existing code, and digest 0.11's as well under the
-//! `digest-0-11` feature.
+//! With the `digest` feature, implements digest 0.11's
+//! [`DynDigest`](https://docs.rs/digest/0.11/digest/trait.DynDigest.html) trait for easier
+//! integration with existing code; with the `digest-0-10` feature, digest 0.10's.
 //!
 //! ```rust
 //! use crc_turbo::{Digest, CrcAlgorithm::Crc32IsoHdlc};
@@ -173,8 +173,7 @@
 //! - A `#[panic_handler]` (e.g., via the `panic-halt` crate)
 //! - A `#[global_allocator]` if using the `alloc` feature
 
-// Provide a panic handler for no_std library checks
-// Disabled with default-features = false (which binaries should use)
+// Provide a panic handler for no_std library checks, under the `panic-handler` feature
 #[cfg(all(
     feature = "panic-handler",
     not(feature = "std"),
@@ -186,8 +185,7 @@ fn panic(_info: &core::panic::PanicInfo) -> ! {
     loop {}
 }
 
-// Provide a global allocator for no_std + alloc library checks
-// Disabled with default-features = false (which binaries should use)
+// Provide a global allocator for no_std + alloc library checks, under the `panic-handler` feature
 #[cfg(all(
     feature = "panic-handler",
     feature = "alloc",
@@ -260,9 +258,9 @@ use crate::crc64::consts::{
 };
 use crate::structs::Calculator;
 use crate::traits::CrcCalculator;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "digest")]
 use digest::DynDigest;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "digest")]
 use digest::InvalidBufferSize;
 
 #[cfg(all(
@@ -282,13 +280,18 @@ use std::io::{Read, Write};
 
 #[cfg(all(feature = "alloc", not(feature = "std")))]
 extern crate alloc;
-#[cfg(all(feature = "alloc", not(feature = "std")))]
+#[cfg(all(any(feature = "digest", feature = "digest-0-10"), not(feature = "std")))]
 use alloc::boxed::Box;
 #[cfg(all(feature = "alloc", not(feature = "std")))]
 use alloc::string::String;
 
 mod algorithm;
-pub mod arch;
+mod arch;
+/// The table generators, for the `generate-tables` tool. Not part of the API.
+#[doc(hidden)]
+pub mod __tables {
+    pub use crate::arch::software::{generate_table_u16, generate_table_u32, generate_table_u64};
+}
 mod cache;
 mod combine;
 pub use combine::CrcCombine;
@@ -310,6 +313,10 @@ mod feature_detection;
 #[cfg(feature = "ffi")]
 mod ffi;
 mod generate;
+// Used where a build without `std` has kernels to select or tables to make on first use.
+#[cfg(any(not(feature = "std"), test))]
+#[allow(dead_code)]
+mod once;
 mod structs;
 #[cfg(not(feature = "generated-tables"))]
 mod tables;
@@ -363,22 +370,12 @@ pub enum CrcAlgorithm {
     Crc32Bzip2,
     Crc32CdRomEdc,
     Crc32Cksum,
-    #[deprecated(
-        since = "1.9.0",
-        note = "Use CrcCustom instead, which works with any supported width (5, 8, 16, 31, 32, 64)"
-    )]
-    Crc32Custom, // Custom CRC-32 implementation, not defined in consts
     Crc32Iscsi,
     Crc32IsoHdlc,
     Crc32Jamcrc,
     Crc32Mef,
     Crc32Mpeg2,
     Crc32Xfer,
-    #[deprecated(
-        since = "1.9.0",
-        note = "Use CrcCustom instead, which works with any supported width (5, 8, 16, 31, 32, 64)"
-    )]
-    Crc64Custom, // Custom CRC-64 implementation, not defined in consts
     Crc64Ecma182,
     Crc64GoIso,
     Crc64Ms,
@@ -386,7 +383,8 @@ pub enum CrcAlgorithm {
     Crc64Redis,
     Crc64We,
     Crc64Xz,
-    // The widths added in 1.14.0 follow, so that every earlier variant keeps its number.
+    // The feature-gated widths follow, so that the other variants have the same numbers with
+    // and without `narrow-widths`.
     #[cfg(feature = "narrow-widths")]
     Crc5Usb,
     #[cfg(feature = "narrow-widths")]
@@ -441,10 +439,12 @@ pub enum CrcAlgorithm {
 /// This enum allows future expansion to support larger folding distances while maintaining
 /// backwards compatibility with existing const definitions.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum CrcKeysStorage {
     /// Current 23-key format for existing algorithms (supports up to 256-byte folding distances)
     KeysFold256([u64; 23]),
     /// Future 25-key format for potential expanded folding distances (testing purposes only)
+    #[doc(hidden)]
     KeysFutureTest([u64; 25]),
 }
 
@@ -514,12 +514,16 @@ impl CrcKeysStorage {
     /// For variants with more than 23 keys, only the first 23 are returned.
     /// For variants with fewer keys, remaining slots are filled with 0.
     #[inline(always)]
-    pub fn to_keys_array_23(self) -> [u64; 23] {
+    pub const fn to_keys_array_23(self) -> [u64; 23] {
         match self {
             CrcKeysStorage::KeysFold256(keys) => keys,
             CrcKeysStorage::KeysFutureTest(keys) => {
                 let mut result = [0u64; 23];
-                result.copy_from_slice(&keys[..23]);
+                let mut i = 0;
+                while i < 23 {
+                    result[i] = keys[i];
+                    i += 1;
+                }
                 result
             }
         }
@@ -548,7 +552,11 @@ impl PartialEq<CrcKeysStorage> for [u64; 23] {
 /// example `width` set to a value other than 5, 8, 16, 31, 32 or 64, or `poly` changed without new keys)
 /// can panic or give results that differ between CPUs. This is by design, so that checksumming
 /// pays for no validation.
+///
+/// The struct is `#[non_exhaustive]`: outside this crate it is built by [`CrcParams::new`],
+/// [`CrcParams::try_new`] or, for a constant, [`CrcParams::with_keys`], not by a struct literal.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct CrcParams {
     pub algorithm: CrcAlgorithm,
     pub name: &'static str,
@@ -682,7 +690,7 @@ pub struct Digest {
 
 /// Implements one major version's `DynDigest` for [`Digest`]. digest 0.10 and 0.11 declare the
 /// same methods; only the trait and its error type differ.
-#[cfg(feature = "alloc")]
+#[cfg(any(feature = "digest", feature = "digest-0-10"))]
 macro_rules! impl_dyn_digest {
     ($dyn_digest:path, $invalid_buffer_size:path) => {
         impl $dyn_digest for Digest {
@@ -735,12 +743,12 @@ macro_rules! impl_dyn_digest {
     };
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "digest")]
 impl_dyn_digest!(DynDigest, InvalidBufferSize);
 
-// digest 0.11's `DynDigest`, alongside digest 0.10's, under the `digest-0-11` feature.
-#[cfg(feature = "digest-0-11")]
-impl_dyn_digest!(digest_0_11::DynDigest, digest_0_11::InvalidBufferSize);
+// digest 0.10's `DynDigest`, under the `digest-0-10` feature.
+#[cfg(feature = "digest-0-10")]
+impl_dyn_digest!(digest_0_10::DynDigest, digest_0_10::InvalidBufferSize);
 
 impl Digest {
     /// Creates a new `Digest` instance for the specified CRC algorithm.
@@ -1058,7 +1066,6 @@ pub fn checksum(algorithm: CrcAlgorithm, buf: &[u8]) -> u64 {
 /// [`checksum`] for every algorithm, by one match, inlined so that a constant algorithm leaves
 /// only its own arm.
 #[inline]
-#[allow(deprecated)]
 fn checksum_by_table(algorithm: CrcAlgorithm, buf: &[u8]) -> u64 {
     // avoid using get_calculator_params() here to reduce overhead for small data sizes
     match algorithm {
@@ -1354,7 +1361,6 @@ fn checksum_by_table(algorithm: CrcAlgorithm, buf: &[u8]) -> u64 {
         CrcAlgorithm::Crc32Cksum => {
             calculate!(Crc32Cksum, CRC32_CKSUM.init, buf, &CRC32_CKSUM) ^ CRC32_CKSUM.xorout
         }
-        CrcAlgorithm::Crc32Custom => missing_params(algorithm),
         CrcAlgorithm::Crc32Iscsi => crc32_iscsi_xorout::<{ CRC32_ISCSI.xorout as u32 }>(
             CRC32_ISCSI.init,
             buf,
@@ -1377,7 +1383,6 @@ fn checksum_by_table(algorithm: CrcAlgorithm, buf: &[u8]) -> u64 {
             calculate!(Crc32Xfer, CRC32_XFER.init, buf, &CRC32_XFER) ^ CRC32_XFER.xorout
         }
         CrcAlgorithm::CrcCustom => missing_params(algorithm),
-        CrcAlgorithm::Crc64Custom => missing_params(algorithm),
         CrcAlgorithm::Crc64Ecma182 => {
             calculate!(Crc64Ecma182, CRC64_ECMA_182.init, buf, &CRC64_ECMA_182)
                 ^ CRC64_ECMA_182.xorout
@@ -1847,12 +1852,8 @@ pub fn get_calculator_target(_algorithm: CrcAlgorithm) -> String {
 impl CrcAlgorithm {
     /// Whether this variant is a placeholder for custom parameters rather than an algorithm.
     #[inline(always)]
-    #[allow(deprecated)]
     pub(crate) fn needs_params(self) -> bool {
-        matches!(
-            self,
-            CrcAlgorithm::CrcCustom | CrcAlgorithm::Crc32Custom | CrcAlgorithm::Crc64Custom
-        )
+        matches!(self, CrcAlgorithm::CrcCustom)
     }
 }
 
@@ -1881,7 +1882,6 @@ fn try_get_calculator_params(
 ///
 /// For the `Custom` algorithms, which carry no parameters.
 #[inline(always)]
-#[allow(deprecated)]
 fn get_calculator_params(algorithm: CrcAlgorithm) -> (CalculatorFn, CrcParams) {
     match algorithm {
         CrcAlgorithm::Crc16Arc => (calculator!(Crc16Arc), CRC16_ARC),
@@ -1971,7 +1971,6 @@ fn get_calculator_params(algorithm: CrcAlgorithm) -> (CalculatorFn, CrcParams) {
         CrcAlgorithm::Crc32Bzip2 => (calculator!(Crc32Bzip2), CRC32_BZIP2),
         CrcAlgorithm::Crc32CdRomEdc => (calculator!(Crc32CdRomEdc), CRC32_CD_ROM_EDC),
         CrcAlgorithm::Crc32Cksum => (calculator!(Crc32Cksum), CRC32_CKSUM),
-        CrcAlgorithm::Crc32Custom => missing_params(algorithm),
         CrcAlgorithm::Crc32Iscsi => (crc32_iscsi_calculator as CalculatorFn, CRC32_ISCSI),
         CrcAlgorithm::Crc32IsoHdlc => (crc32_iso_hdlc_calculator as CalculatorFn, CRC32_ISO_HDLC),
         CrcAlgorithm::Crc32Jamcrc => (calculator!(Crc32Jamcrc), CRC32_JAMCRC),
@@ -1979,7 +1978,6 @@ fn get_calculator_params(algorithm: CrcAlgorithm) -> (CalculatorFn, CrcParams) {
         CrcAlgorithm::Crc32Mpeg2 => (calculator!(Crc32Mpeg2), CRC32_MPEG_2),
         CrcAlgorithm::Crc32Xfer => (calculator!(Crc32Xfer), CRC32_XFER),
         CrcAlgorithm::CrcCustom => missing_params(algorithm),
-        CrcAlgorithm::Crc64Custom => missing_params(algorithm),
         CrcAlgorithm::Crc64Ecma182 => (calculator!(Crc64Ecma182), CRC64_ECMA_182),
         CrcAlgorithm::Crc64GoIso => (calculator!(Crc64GoIso), CRC64_GO_ISO),
         CrcAlgorithm::Crc64Ms => (calculator!(Crc64Ms), CRC64_MS),
@@ -2678,7 +2676,7 @@ mod lib {
     }
 
     #[test]
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "digest")]
     fn test_digest_finalize_into() {
         for config in TEST_ALL_CONFIGS {
             let mut digest = Digest::new(config.get_algorithm());
@@ -2715,7 +2713,7 @@ mod lib {
     }
 
     #[test]
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "digest")]
     fn test_digest_finalize_into_reset() {
         for config in TEST_ALL_CONFIGS {
             let mut digest = Digest::new(config.get_algorithm());
@@ -2746,13 +2744,13 @@ mod lib {
 
     /// digest 0.11's `DynDigest` gives the bytes digest 0.10's does, through a trait object and
     /// after a reset, for every algorithm.
-    #[cfg(feature = "digest-0-11")]
+    #[cfg(all(feature = "digest", feature = "digest-0-10"))]
     #[test]
     fn test_digest_0_11_matches_digest_0_10() {
         for config in TEST_ALL_CONFIGS {
-            let mut old: Box<dyn digest::DynDigest> = Box::new(Digest::new(config.get_algorithm()));
-            let mut new: Box<dyn digest_0_11::DynDigest> =
+            let mut old: Box<dyn digest_0_10::DynDigest> =
                 Box::new(Digest::new(config.get_algorithm()));
+            let mut new: Box<dyn digest::DynDigest> = Box::new(Digest::new(config.get_algorithm()));
             assert_eq!(new.output_size(), old.output_size());
 
             for _ in 0..2 {

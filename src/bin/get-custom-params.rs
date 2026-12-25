@@ -182,22 +182,20 @@ fn main() -> ExitCode {
     println!();
     println!("// Generated CRC parameters for {static_name}",);
     println!(
-        "pub const {}: CrcParams = CrcParams {{",
+        "pub const {}: CrcParams = CrcParams::with_keys(",
         static_name
             .to_uppercase()
             .replace("-", "_")
             .replace("/", "_")
     );
-    println!("    algorithm: CrcAlgorithm::CrcCustom,");
-    println!("    name: \"{static_name}\",",);
-    println!("    width: {},", config.width.unwrap());
-    println!("    poly: 0x{:x},", config.polynomial.unwrap());
-    println!("    init: 0x{:x},", config.init.unwrap());
-    println!("    refin: {},", config.reflected.unwrap());
-    println!("    refout: {},", config.reflected.unwrap());
-    println!("    xorout: 0x{:x},", config.xorout.unwrap());
-    println!("    check: 0x{:x},", config.check.unwrap());
-    println!("    keys: CrcKeysStorage::from_keys_fold_256([");
+    println!("    \"{static_name}\",");
+    println!("    {}, // width", config.width.unwrap());
+    println!("    0x{:x}, // poly", config.polynomial.unwrap());
+    println!("    0x{:x}, // init", config.init.unwrap());
+    println!("    {}, // reflected", config.reflected.unwrap());
+    println!("    0x{:x}, // xorout", config.xorout.unwrap());
+    println!("    0x{:x}, // check", config.check.unwrap());
+    println!("    [");
 
     // Print the keys array
     for i in 0..23 {
@@ -205,8 +203,8 @@ fn main() -> ExitCode {
         println!("        0x{key:016x},",);
     }
 
-    println!("    ]),");
-    println!("}};");
+    println!("    ],");
+    println!(");");
     println!();
 
     ExitCode::from(0)

@@ -93,7 +93,7 @@ own changelog up to the fork point continues below, unchanged.
 
 - New `generated-tables` feature: the built-in lookup tables (664 KiB for
   the fifty CRC-16, CRC-32 and CRC-64 algorithms it was added with, 1,048
-  KiB for the seventy-four since 1.14.0) are generated on first use
+  KiB for the seventy-four since 2.0.0) are generated on first use
   instead of stored, so a binary that picks its algorithm at run time no
   longer carries every table. With the fifty, on aarch64 a release build
   choosing among three algorithms shrinks from 1,062,560 to 385,584 bytes.
@@ -121,7 +121,7 @@ own changelog up to the fork point continues below, unchanged.
   See 1.11.1.
 - A WebAssembly build with `simd128` enabled reduces long inputs by sparse
   multiples in 16-byte vectors first, for every built-in algorithm. See
-  1.14.0.
+  2.0.0.
 
 ### x86 and aarch64
 
@@ -150,7 +150,7 @@ own changelog up to the fork point continues below, unchanged.
   default because its `DynDigest` impl is reached under the default
   features (`std` enables `alloc`), so moving the default to 0.11 changes a
   trait a consumer already uses without opting in, which is a breaking
-  change for 2.0. The update itself is crc-fast#46 by xtqqczze, for
+  change for 2.0, where it was made: see 2.0.0. The update itself is crc-fast#46 by xtqqczze, for
   crc-fast#44 by Nukesor; taking it as a second, opt-in implementation lets
   it ship in 1.11.
 
@@ -351,7 +351,7 @@ own changelog up to the fork point continues below, unchanged.
   `arm-neon-pmull` runs the fold for every width, and `arm-scalar-crc` runs
   the CRC32 instructions for the two CRC-32 variants. A CPU with none of
   these keeps the tables. The kernels are whole routines in assembly and
-  build in ARM and Thumb-2 mode. From 1.14.0 they build without `std` as
+  build in ARM and Thumb-2 mode. From 2.0.0 they build without `std` as
   well, on little-endian ARMv7-A, ARMv7-R and ARMv8-R targets.
 
 ### `no_std`
@@ -367,11 +367,11 @@ own changelog up to the fork point continues below, unchanged.
   fusion kernels only with `std`, and without it selects a tier from the
   features the build enabled alone. A caller that knows its CPU can name the
   features with `assume_cpu_features`. CI runs the unit tests without `std`
-  on x86_64, 32-bit x86 and aarch64. See 1.14.0.
+  on x86_64, 32-bit x86 and aarch64. See 2.0.0.
 - The soft-float targets `x86_64-unknown-none` and `x86_64-unknown-uefi`
   build, without the SIMD kernels and on the table path. crc-fast compiles
   the kernels for them, and the compiler cannot generate that code even with
-  the AVX-512 import below corrected. See 1.14.0.
+  the AVX-512 import below corrected. See 2.0.0.
 
 ### Tier selection
 
@@ -450,7 +450,7 @@ own changelog up to the fork point continues below, unchanged.
   extension; it is optional on ARMv8.0 and crc-fast never checked it.
 - The AVX-512 tiers also require AVX512BW, which their byte shuffles use.
   From 1.11.1 the `no_std` build's compile-time detection requires it too;
-  in 1.11.0 only the runtime detection of `std` builds did. From 1.14.0 they
+  in 1.11.0 only the runtime detection of `std` builds did. From 2.0.0 they
   require AVX512F as well.
 - `CRC_TURBO_TIER=x86_64-avx512-pclmulqdq` on a part with VPCLMULQDQ holds
   CRC-32/ISCSI to the PCLMULQDQ kernel; the kernel re-detected VPCLMULQDQ
@@ -536,7 +536,7 @@ own changelog up to the fork point continues below, unchanged.
   `--format base64` over the big-endian checksum bytes (RFC 4648). New
   `params_for_algorithm` and `width_for_algorithm` expose the catalogue
   metadata the formatting uses. Requested in crc-fast#45 by MrCreosote;
-  implemented in the crc-fast-rust fork. See 1.14.0.
+  implemented in the crc-fast-rust fork. See 2.0.0.
 
 ### CRC-5, CRC-8 and CRC-31
 
@@ -546,14 +546,30 @@ own changelog up to the fork point continues below, unchanged.
   32-bit ARM's PMULL fold, on a reduction of their own on WebAssembly with
   `simd128`, and on the tables elsewhere; `CrcAlgorithm`, the C enum and the
   C header gain their variants, and `checksum_combine`, `CrcCombine` and
-  `Digest` handle the narrow widths. By MuntasirSZN. See 1.14.0.
-- They sit behind the `narrow-widths` feature, which is a default feature,
-  so a build that turns it off carries none of their code or tables.
+  `Digest` handle the narrow widths. By MuntasirSZN. See 2.0.0.
+- They sit behind the `narrow-widths` feature, which is not a default
+  feature, so a build that does not ask for it carries none of their code or
+  tables.
 - `CrcAlgorithm` is `#[non_exhaustive]`, which it is not in crc-fast: a
-  `match` on it needs a wildcard arm. The variants crc-fast has keep their
-  numbers. See 1.14.0.
+  `match` on it needs a wildcard arm. It has no `Crc32Custom` or
+  `Crc64Custom`, which crc-fast deprecated for `CrcCustom`. See 2.0.0.
+- The default features are `std` alone, where crc-fast's are `std`,
+  `panic-handler` and `ffi`, and a default build has no dependencies: the
+  `digest` traits are the `digest` (0.11) and `digest-0-10` features, where
+  crc-fast's `alloc` brings digest 0.10, and `spin` is a dependency only of
+  a build with `cache` and without `std`. crc-fast's deprecated
+  `vpclmulqdq` and `optimize_crc32_*` features are removed. See 2.0.0.
+- The `arch` module, public in crc-fast, is private, and `CrcParams` and
+  `CrcKeysStorage` are `#[non_exhaustive]`, with `CrcParams::with_keys` for
+  a constant where crc-fast takes a struct literal. See 2.0.0.
 
-## 1.14.0 - 2026-12-21
+## 2.0.0 - 2026-12-24
+
+A major version. A default build has the `std` feature only and no
+dependencies: the `digest` traits, the C functions and the panic handler are
+features to ask for. `CrcAlgorithm` is `#[non_exhaustive]`, and the
+deprecated variants and features are removed. See "Changed with and without
+`std`" for each change and what a consumer does about it.
 
 A build without `std` runs the same kernels as a `std` build on x86, x86_64,
 aarch64 and 32-bit ARM. Which tier and kernel a `std` build selects is
@@ -571,13 +587,12 @@ unchanged, except that the AVX-512 tiers now require AVX512F to be reported.
   (with `output_size` rounded up to whole bytes) support them. The software
   tables grow from fifty algorithms (664 KiB) to seventy-four (1,048 KiB).
   Contributed by MuntasirSZN, from their own fork of crc-fast.
-- New `narrow-widths` feature, a default feature that `ffi` enables too: the
-  CRC-5, CRC-8 and CRC-31 algorithms and custom parameters of those widths.
-  A build without it has the algorithms and widths of 1.13.0 and compiles
-  none of the narrow widths' `CrcAlgorithm` variants, kernels and tables
-  (384 KiB of stored tables); `CrcParams::try_new` returns
-  `UnsupportedWidth` for 5, 8 and 31 there. A dependency with
-  `default-features = false` names the feature to have them.
+- New `narrow-widths` feature, which `ffi` enables too: the CRC-5, CRC-8 and
+  CRC-31 algorithms and custom parameters of those widths. It is not a
+  default feature: a build without it has the algorithms and widths of
+  1.13.0 and compiles none of the narrow widths' `CrcAlgorithm` variants,
+  kernels and tables (384 KiB of stored tables); `CrcParams::try_new`
+  returns `UnsupportedWidth` for 5, 8 and 31 there.
 - `params_for_algorithm` and `width_for_algorithm` return an algorithm's
   catalogue parameters and width in bits; `try_params_for_algorithm` and
   `try_width_for_algorithm` return `MissingParams` for the `Custom`
@@ -631,6 +646,38 @@ unchanged, except that the AVX-512 tiers now require AVX512F to be reported.
 
 ### Changed with and without `std`
 
+- The default features are `std` alone, where they were `std`,
+  `panic-handler` and `ffi`. A consumer that calls the C functions from the
+  Rust crate adds `ffi`, and one that builds the library alone without `std`
+  adds `panic-handler`; `capi/` enables `ffi` itself.
+- The `digest` traits are behind features of their own, where `alloc`, and
+  so `std`, brought digest 0.10's: `digest` implements digest 0.11's
+  `DynDigest` for `Digest` and `digest-0-10` implements digest 0.10's. The
+  `digest-0-11` feature is gone. A consumer that uses `Digest` through
+  digest 0.10's traits adds `digest-0-10`; one that named `digest-0-11`
+  names `digest`.
+- No build depends on `spin` except one with `cache` and without `std`,
+  which keeps it for the cache's locks beside `hashbrown`. It was a
+  dependency of every build for x86, x86_64 and aarch64, though only a
+  build without `std` used it. Those builds now make their one-time values
+  (the CPU's features, the kernels chosen for it and the tables of
+  `generated-tables` and checksum combining) in a cell of this crate's own.
+- The `Crc32Custom` and `Crc64Custom` variants of `CrcAlgorithm`, deprecated
+  since 1.9.0, are removed; `CrcCustom` is the one custom variant. The
+  variants declared after them have new numbers. The C enum keeps both
+  names and every value.
+- The features `vpclmulqdq` and `optimize_crc32_*`, deprecated and without
+  effect, are removed.
+- The `arch` module is private. It held the per-tier kernel types, which
+  implement a private trait and could not be used from outside, and the
+  table generators of the `generate-tables` tool.
+- `CrcParams` and `CrcKeysStorage` are `#[non_exhaustive]`: a `CrcParams` is
+  built by `CrcParams::new`, `CrcParams::try_new` or the new `const`
+  `CrcParams::with_keys`, not by a struct literal, and its fields are read
+  as before. `with_keys` takes folding keys generated earlier, so custom
+  parameters can be a constant; `get-custom-params` prints a call to it,
+  where it printed a struct literal that named a private function and left
+  a field out. `CrcKeysStorage::to_keys_array_23` is `const`.
 - `CrcAlgorithm` is `#[non_exhaustive]` and has 24 more variants, declared
   after the existing ones, which keep their numbers. A `match` on it outside
   this crate needs a wildcard arm, and later additions will not break one

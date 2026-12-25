@@ -113,7 +113,6 @@ impl FromStr for CrcAlgorithm {
     }
 }
 
-#[allow(deprecated)]
 impl Display for CrcAlgorithm {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         match self {
@@ -204,7 +203,6 @@ impl Display for CrcAlgorithm {
             CrcAlgorithm::Crc32Bzip2 => write!(f, "{NAME_CRC32_BZIP2}",),
             CrcAlgorithm::Crc32CdRomEdc => write!(f, "{NAME_CRC32_CD_ROM_EDC}",),
             CrcAlgorithm::Crc32Cksum => write!(f, "{NAME_CRC32_CKSUM}",),
-            CrcAlgorithm::Crc32Custom => write!(f, "CRC-32/CUSTOM"),
             CrcAlgorithm::Crc32Iscsi => write!(f, "{NAME_CRC32_ISCSI}",),
             CrcAlgorithm::Crc32IsoHdlc => write!(f, "{NAME_CRC32_ISO_HDLC}",),
             CrcAlgorithm::Crc32Jamcrc => write!(f, "{NAME_CRC32_JAMCRC}",),
@@ -212,7 +210,6 @@ impl Display for CrcAlgorithm {
             CrcAlgorithm::Crc32Mpeg2 => write!(f, "{NAME_CRC32_MPEG_2}",),
             CrcAlgorithm::Crc32Xfer => write!(f, "{NAME_CRC32_XFER}",),
             CrcAlgorithm::CrcCustom => write!(f, "CRC/CUSTOM"),
-            CrcAlgorithm::Crc64Custom => write!(f, "CRC-64/CUSTOM"),
             CrcAlgorithm::Crc64GoIso => write!(f, "{NAME_CRC64_GO_ISO}",),
             CrcAlgorithm::Crc64Ms => write!(f, "{NAME_CRC64_MS}",),
             CrcAlgorithm::Crc64Nvme => write!(f, "{NAME_CRC64_NVME}",),

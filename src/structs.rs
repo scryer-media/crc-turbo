@@ -210,6 +210,63 @@ impl CrcParams {
         })
     }
 
+    /// Custom CRC parameters with folding keys that were generated earlier, for a constant:
+    /// [`CrcParams::new`] generates the keys when it is called, which a `const` cannot do.
+    ///
+    /// The `get-custom-params` tool prints a call to this for a set of Rocksoft parameters.
+    /// `keys` must be the keys that tool, or [`CrcParams::new`] and
+    /// [`crate::CrcKeysStorage::to_keys_array_23`], gives for the same `width`, `poly` and
+    /// `reflected`. They are not checked: other keys give results that differ between CPUs.
+    ///
+    /// # Panics
+    ///
+    /// If `width` is not 5, 8, 16, 31, 32 or 64, or `poly` has a bit set at or above bit
+    /// `width`. In a `const` that is a compile error.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use crc_turbo::{checksum_with_params, CrcParams};
+    ///
+    /// let generated = CrcParams::new("CRC-32/CUSTOM", 32, 0x04c11db7, 0xffffffff, true, 0xffffffff, 0xcbf43926);
+    /// let params = CrcParams::with_keys(
+    ///     "CRC-32/CUSTOM", 32, 0x04c11db7, 0xffffffff, true, 0xffffffff, 0xcbf43926,
+    ///     generated.keys.to_keys_array_23(),
+    /// );
+    /// assert_eq!(checksum_with_params(params, b"123456789"), 0xcbf43926);
+    /// ```
+    #[allow(clippy::too_many_arguments)]
+    pub const fn with_keys(
+        name: &'static str,
+        width: u8,
+        poly: u64,
+        init: u64,
+        reflected: bool,
+        xorout: u64,
+        check: u64,
+        keys: [u64; 23],
+    ) -> Self {
+        assert!(supported_width(width), "unsupported CRC width");
+        assert!(
+            width == 64 || poly >> width == 0,
+            "the polynomial has a bit set at or above its width"
+        );
+
+        Self {
+            algorithm: CrcAlgorithm::CrcCustom,
+            name,
+            width,
+            poly,
+            init,
+            init_algorithm: initial_state(width, init, reflected),
+            refin: reflected,
+            refout: reflected,
+            xorout,
+            check,
+            keys: crate::CrcKeysStorage::from_keys_fold_256(keys),
+        }
+    }
+
     /// Gets a key at the specified index, returning 0 if out of bounds.
     /// This provides safe access regardless of internal key storage format.
     #[inline(always)]
@@ -240,7 +297,7 @@ impl CrcParams {
 /// starts from `init` reversed within its width. The catalogued reflected CRC-32s and CRC-64s
 /// start from 0 or all ones, which the reversal leaves alone; CRC-16/RIELLO (init 0xB2AA) is
 /// one it does not.
-pub(crate) fn initial_state(width: u8, init: u64, reflected: bool) -> u64 {
+pub(crate) const fn initial_state(width: u8, init: u64, reflected: bool) -> u64 {
     match (reflected, width) {
         (false, _) => init,
         (true, 5) => ((init as u8).reverse_bits() >> 3) as u64,
@@ -255,6 +312,69 @@ pub(crate) fn initial_state(width: u8, init: u64, reflected: bool) -> u64 {
 #[cfg(test)]
 mod initial_state_tests {
     use super::*;
+
+    /// A constant built by `with_keys` from the keys `new` generates is `new`'s parameters,
+    /// field for field, for both bit orders of every width the build has.
+    #[test]
+    fn with_keys_gives_the_parameters_new_does() {
+        const CASTAGNOLI: CrcParams = CrcParams::with_keys(
+            "CRC-32/ISCSI",
+            32,
+            0x1edc6f41,
+            0xffffffff,
+            true,
+            0xffffffff,
+            0xe3069283,
+            crate::crc32::consts::CRC32_ISCSI.keys.to_keys_array_23(),
+        );
+        assert_eq!(
+            crate::checksum_with_params(CASTAGNOLI, b"123456789"),
+            0xe3069283
+        );
+
+        for width in [5u8, 8, 16, 31, 32, 64] {
+            if !supported_width(width) {
+                continue;
+            }
+            let poly = match width {
+                5 => 0x05,
+                8 => 0x07,
+                16 => 0x1021,
+                64 => 0x42f0e1eba9ea3693,
+                _ => 0x04c11db7,
+            };
+            for reflected in [false, true] {
+                let init = 0xb2aa & (u64::MAX >> (64 - width));
+                let made = CrcParams::new("custom", width, poly, init, reflected, 1, 2);
+                let kept = CrcParams::with_keys(
+                    "custom",
+                    width,
+                    poly,
+                    init,
+                    reflected,
+                    1,
+                    2,
+                    made.keys.to_keys_array_23(),
+                );
+                assert_eq!(kept.algorithm, made.algorithm);
+                assert_eq!(
+                    (kept.width, kept.poly, kept.init, kept.init_algorithm),
+                    (made.width, made.poly, made.init, made.init_algorithm)
+                );
+                assert_eq!(
+                    (kept.refin, kept.refout, kept.xorout, kept.check),
+                    (made.refin, made.refout, made.xorout, made.check)
+                );
+                assert_eq!(kept.keys, made.keys);
+                let data = b"with_keys and new agree on any input";
+                assert_eq!(
+                    crate::checksum_with_params(kept, data),
+                    crate::checksum_with_params(made, data),
+                    "width {width} reflected {reflected}"
+                );
+            }
+        }
+    }
 
     /// Custom reflected parameters whose init is not a bit palindrome, against the catalogue
     /// (CRC-16/RIELLO) and a bitwise Rocksoft model (the 32- and 64-bit cases).

@@ -11,7 +11,7 @@
         crc_turbo_arch = "x86_64"
     )
 ))]
-use spin::Once;
+use crate::once::Once;
 #[cfg(all(
     feature = "std",
     any(

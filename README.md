@@ -10,11 +10,13 @@
 **[crc-fast](https://github.com/awesomized/crc-fast-rust)** by Don MacAskill
 (MIT OR Apache-2.0), taken at its 1.10.0 release. Nearly all of the code here
 is upstream's. The public Rust API is upstream's, so migrating is the
-dependency line plus `crc_fast::` → `crc_turbo::`, and a wildcard arm in any
-`match` on `CrcAlgorithm`, which is `#[non_exhaustive]` here:
+dependency line plus `crc_fast::` → `crc_turbo::`, a wildcard arm in any
+`match` on `CrcAlgorithm`, which is `#[non_exhaustive]` here, and the `digest`
+or `ffi` feature where the `digest` traits or the C functions are used, which
+are not default features here:
 
 ```toml
-crc-turbo = "1.14"
+crc-turbo = "2.0"
 ```
 
 What differs is recorded in the `## Fork` section of the
@@ -23,7 +25,7 @@ upstream, an AVX2 + VPCLMULQDQ tier for x86_64 CPUs that have 256-bit
 carry-less multiply but no AVX-512, `checksum_combine` in a few field
 multiplies with [`CrcCombine`](#crccombine) and
 [`checksum_zeros`](#checksum_zeros) beside it, the `generated-tables` and
-`digest-0-11` features, the `CRC_TURBO_TIER` [tier pin](#pinning-a-tier),
+`digest-0-10` features, the `CRC_TURBO_TIER` [tier pin](#pinning-a-tier),
 the accelerated tiers in [`no_std` builds](#building-for-no_std), and the C
 library's symbols, which are `crc_turbo_*` so that `crc-fast` and
 `crc-turbo` can be linked into one binary.
@@ -78,7 +80,8 @@ There are some command-line tools available:
 - `get-custom-params` generates the custom CRC parameters for the supplied Rocksoft model values
 - `arch-check` checks the current architecture's hardware acceleration features (primarily for debugging)
 
-To build them, enable the `cli` feature: `cargo build --features cli --release`.
+To build them, enable the `cli` feature: `cargo build --features cli --release`. Add `narrow-widths` for the
+CRC-5, CRC-8 and CRC-31 algorithms.
 
 ### Everything
 
@@ -98,16 +101,19 @@ The library supports various feature flags for different environments:
 
 ### Default Features
 * `std` - Standard library support, includes `alloc`
-* `ffi` - the C functions declared in `libcrc_turbo.h`, which `capi/` builds into the C libraries
-* `panic-handler` - provides a panic handler in a `no_std` build; an embedded application leaves it off and brings its own
-* `narrow-widths` - the CRC-5, CRC-8 and CRC-31 algorithms and custom parameters of those widths. Without it the crate has the CRC-16, CRC-32 and CRC-64 algorithms only and compiles none of the narrow widths' kernels and tables; see [Binary size](#binary-size)
+
+A default build has no dependencies.
 
 ### Optional Features
-* `alloc` - Heap allocation support: the `digest` traits, `get_calculator_target`, and faster checksum combining on `aarch64`, `x86_64` and `x86`. `Digest` itself, checksum combining and custom parameters work without it
-* `cache` - Caches generated constants for custom CRC parameters (requires `alloc`)
-* `generated-tables` - Builds each built-in algorithm's 16-slice lookup table on first use instead of storing all seventy-four in the binary (requires `alloc`); see [Binary size](#binary-size)
-* `digest-0-11` - Implements digest 0.11's `DynDigest` for `Digest`, alongside digest 0.10's (requires `alloc`)
+* `narrow-widths` - the CRC-5, CRC-8 and CRC-31 algorithms and custom parameters of those widths. Without it the crate has the CRC-16, CRC-32 and CRC-64 algorithms only and compiles none of the narrow widths' kernels and tables; see [Binary size](#binary-size)
+* `alloc` - Heap allocation support: `get_calculator_target`, and faster checksum combining on `aarch64`, `x86_64` and `x86`. `Digest` itself, checksum combining and custom parameters work without it
+* `digest` - Implements [digest](https://crates.io/crates/digest) 0.11's `DynDigest` for `Digest` (enables `alloc`, depends on `digest`)
+* `digest-0-10` - Implements digest 0.10's `DynDigest` for `Digest`; both can be enabled at once (enables `alloc`, depends on `digest`)
+* `cache` - Caches generated constants for custom CRC parameters (enables `alloc`; without `std` it depends on `hashbrown` and `spin`)
+* `generated-tables` - Builds each built-in algorithm's 16-slice lookup table on first use instead of storing all of them in the binary (enables `alloc`); see [Binary size](#binary-size)
 * `getauxval` - In a build without `std` on `aarch64` and 32-bit ARM Linux and Android, reads the CPU's features with libc's `getauxval` instead of from `/proc/self/auxv`. For programs that run where `/proc` is not available; the final program must link libc. With `std` it changes nothing. See [Building for `no_std`](#building-for-no_std)
+* `ffi` - the C functions declared in `libcrc_turbo.h`, which `capi/` builds into the C libraries (enables `std` and `narrow-widths`)
+* `panic-handler` - provides a panic handler in a `no_std` build, for building the library alone; an embedded application leaves it off and brings its own
 * `cli` - Enables command-line tools (`checksum`, `arch-check`, `get-custom-params`)
 
 ### Binary size
@@ -141,12 +147,12 @@ tier never take the software path, so there the tables are never built at all.
 Turn the default features off to use the crate without the standard library:
 
 ```toml
-crc-turbo = { version = "1.14", default-features = false }
+crc-turbo = { version = "2.0", default-features = false }
 ```
 
-Add `features = ["alloc"]` for the `digest` traits, `features = ["cache"]` to keep the generated
+Add `features = ["digest"]` for the `digest` traits, `features = ["cache"]` to keep the generated
 constants of custom parameters between calls, or `features = ["narrow-widths"]` for CRC-5, CRC-8
-and CRC-31, which are default features too.
+and CRC-31.
 
 A `no_std` build has the same x86, x86_64, aarch64 and 32-bit ARM kernels as a `std` build, the
 CRC-32/ISCSI and CRC-32/ISO-HDLC fusion kernels and their plan for Arm Neoverse V2 included. The tier
@@ -249,7 +255,7 @@ These need `std`: the `CRC_TURBO_TIER` [tier pin](#pinning-a-tier), `checksum_fi
 # Minimal no_std (core CRC only, no heap)
 cargo build --target thumbv7em-none-eabihf --no-default-features --lib
 
-# With heap allocation (enables the digest traits)
+# With heap allocation
 cargo build --target thumbv7em-none-eabihf --no-default-features --features alloc --lib
 
 # With caching (requires alloc)
@@ -286,7 +292,7 @@ under Node. The tests that spawn threads are skipped there.
 
 ## Usage
 
-Add `crc-turbo = "1.14"` to your `Cargo.toml` dependencies, which will enable every available optimization for
+Add `crc-turbo = "2.0"` to your `Cargo.toml` dependencies, which will enable every available optimization for
 the `stable` toolchain.
 
 ### Fast helper functions
@@ -331,7 +337,7 @@ assert_eq!(checksum, 0xae8b14860a799888);
 
 ### Digest
 
-Implements the [digest::DynDigest](https://docs.rs/digest/latest/digest/trait.DynDigest.html)
+With the `digest` feature, implements the [digest::DynDigest](https://docs.rs/digest/latest/digest/trait.DynDigest.html)
 trait for easier integration with existing Rust code.
 
 Creates a `Digest` which can be updated over time, for stream processing, intermittent workloads, etc, enabling
@@ -780,7 +786,7 @@ parameters.
 `CRC-16` has since been added, including all known variants plus support for custom parameters as well.
 
 This fork also adds all known `CRC-5`, `CRC-8`, and `CRC-31` variants, with custom parameters for
-widths 5, 8, 16, 31, 32, and 64.
+widths 5, 8, 16, 31, 32, and 64, under the `narrow-widths` feature.
 
 In theory, much of the "heavy lifting" has been done, so it should be possible to add other widths with minimal effort.
 
