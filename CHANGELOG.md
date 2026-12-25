@@ -93,7 +93,7 @@ own changelog up to the fork point continues below, unchanged.
 
 - New `generated-tables` feature: the built-in lookup tables (664 KiB for
   the fifty CRC-16, CRC-32 and CRC-64 algorithms it was added with, 1,048
-  KiB for the seventy-four since 1.14.0) are generated on first use
+  KiB for the seventy-four since 2.0.0) are generated on first use
   instead of stored, so a binary that picks its algorithm at run time no
   longer carries every table. With the fifty, on aarch64 a release build
   choosing among three algorithms shrinks from 1,062,560 to 385,584 bytes.
@@ -121,7 +121,7 @@ own changelog up to the fork point continues below, unchanged.
   See 1.11.1.
 - A WebAssembly build with `simd128` enabled reduces long inputs by sparse
   multiples in 16-byte vectors first, for every built-in algorithm. See
-  1.14.0.
+  2.0.0.
 
 ### x86 and aarch64
 
@@ -351,7 +351,7 @@ own changelog up to the fork point continues below, unchanged.
   `arm-neon-pmull` runs the fold for every width, and `arm-scalar-crc` runs
   the CRC32 instructions for the two CRC-32 variants. A CPU with none of
   these keeps the tables. The kernels are whole routines in assembly and
-  build in ARM and Thumb-2 mode. From 1.14.0 they build without `std` as
+  build in ARM and Thumb-2 mode. From 2.0.0 they build without `std` as
   well, on little-endian ARMv7-A, ARMv7-R and ARMv8-R targets.
 
 ### `no_std`
@@ -367,11 +367,11 @@ own changelog up to the fork point continues below, unchanged.
   fusion kernels only with `std`, and without it selects a tier from the
   features the build enabled alone. A caller that knows its CPU can name the
   features with `assume_cpu_features`. CI runs the unit tests without `std`
-  on x86_64, 32-bit x86 and aarch64. See 1.14.0.
+  on x86_64, 32-bit x86 and aarch64. See 2.0.0.
 - The soft-float targets `x86_64-unknown-none` and `x86_64-unknown-uefi`
   build, without the SIMD kernels and on the table path. crc-fast compiles
   the kernels for them, and the compiler cannot generate that code even with
-  the AVX-512 import below corrected. See 1.14.0.
+  the AVX-512 import below corrected. See 2.0.0.
 
 ### Tier selection
 
@@ -450,7 +450,7 @@ own changelog up to the fork point continues below, unchanged.
   extension; it is optional on ARMv8.0 and crc-fast never checked it.
 - The AVX-512 tiers also require AVX512BW, which their byte shuffles use.
   From 1.11.1 the `no_std` build's compile-time detection requires it too;
-  in 1.11.0 only the runtime detection of `std` builds did. From 1.14.0 they
+  in 1.11.0 only the runtime detection of `std` builds did. From 2.0.0 they
   require AVX512F as well.
 - `CRC_TURBO_TIER=x86_64-avx512-pclmulqdq` on a part with VPCLMULQDQ holds
   CRC-32/ISCSI to the PCLMULQDQ kernel; the kernel re-detected VPCLMULQDQ
@@ -536,7 +536,7 @@ own changelog up to the fork point continues below, unchanged.
   `--format base64` over the big-endian checksum bytes (RFC 4648). New
   `params_for_algorithm` and `width_for_algorithm` expose the catalogue
   metadata the formatting uses. Requested in crc-fast#45 by MrCreosote;
-  implemented in the crc-fast-rust fork. See 1.14.0.
+  implemented in the crc-fast-rust fork. See 2.0.0.
 
 ### CRC-5, CRC-8 and CRC-31
 
@@ -546,14 +546,19 @@ own changelog up to the fork point continues below, unchanged.
   32-bit ARM's PMULL fold, on a reduction of their own on WebAssembly with
   `simd128`, and on the tables elsewhere; `CrcAlgorithm`, the C enum and the
   C header gain their variants, and `checksum_combine`, `CrcCombine` and
-  `Digest` handle the narrow widths. By MuntasirSZN. See 1.14.0.
+  `Digest` handle the narrow widths. By MuntasirSZN. See 2.0.0.
 - They sit behind the `narrow-widths` feature, which is a default feature,
   so a build that turns it off carries none of their code or tables.
 - `CrcAlgorithm` is `#[non_exhaustive]`, which it is not in crc-fast: a
   `match` on it needs a wildcard arm. The variants crc-fast has keep their
-  numbers. See 1.14.0.
+  numbers. See 2.0.0.
 
-## 1.14.0 - 2026-12-21
+## 2.0.0 - 2026-12-24
+
+A major version, for one change to an existing item: `CrcAlgorithm` is
+`#[non_exhaustive]` and has new variants, so a `match` on it outside this
+crate needs a wildcard arm. Nothing else in the 1.x API is removed or
+changed in type.
 
 A build without `std` runs the same kernels as a `std` build on x86, x86_64,
 aarch64 and 32-bit ARM. Which tier and kernel a `std` build selects is

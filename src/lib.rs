@@ -386,7 +386,7 @@ pub enum CrcAlgorithm {
     Crc64Redis,
     Crc64We,
     Crc64Xz,
-    // The widths added in 1.14.0 follow, so that every earlier variant keeps its number.
+    // The widths added in 2.0.0 follow, so that every earlier variant keeps its number.
     #[cfg(feature = "narrow-widths")]
     Crc5Usb,
     #[cfg(feature = "narrow-widths")]

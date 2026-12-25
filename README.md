@@ -14,7 +14,7 @@ dependency line plus `crc_fast::` → `crc_turbo::`, and a wildcard arm in any
 `match` on `CrcAlgorithm`, which is `#[non_exhaustive]` here:
 
 ```toml
-crc-turbo = "1.14"
+crc-turbo = "2.0"
 ```
 
 What differs is recorded in the `## Fork` section of the
@@ -141,7 +141,7 @@ tier never take the software path, so there the tables are never built at all.
 Turn the default features off to use the crate without the standard library:
 
 ```toml
-crc-turbo = { version = "1.14", default-features = false }
+crc-turbo = { version = "2.0", default-features = false }
 ```
 
 Add `features = ["alloc"]` for the `digest` traits, `features = ["cache"]` to keep the generated
@@ -286,7 +286,7 @@ under Node. The tests that spawn threads are skipped there.
 
 ## Usage
 
-Add `crc-turbo = "1.14"` to your `Cargo.toml` dependencies, which will enable every available optimization for
+Add `crc-turbo = "2.0"` to your `Cargo.toml` dependencies, which will enable every available optimization for
 the `stable` toolchain.
 
 ### Fast helper functions

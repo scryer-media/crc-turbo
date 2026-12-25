@@ -1,6 +1,6 @@
 [package]
 name = "crc-turbo"
-version = "1.14.0"
+version = "2.0.0"
 edition = "2021"
 authors = ["Don MacAskill", "NZB Man"]
 # src/combine.rs carries Zlib-licensed code; its notice is in that file.
@@ -144,7 +144,7 @@ panic-handler = []
 # libraries. Default for compatibility with crc-fast. Needs `std`, which it now enables.
 ffi = ["std", "narrow-widths"]
 # The CRC-5, CRC-8 and CRC-31 algorithms and custom parameters of those widths. Default; a build
-# without it has the CRC-16, CRC-32 and CRC-64 algorithms only, as before 1.14.0, and compiles
+# without it has the CRC-16, CRC-32 and CRC-64 algorithms only, as before 2.0.0, and compiles
 # and stores none of the narrow widths' kernels and tables. `ffi` enables it, so that the C enum
 # is the same in every build.
 narrow-widths = []
