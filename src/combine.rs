@@ -608,17 +608,29 @@ mod tests {
             u64::MAX >> 1,
             u64::MAX,
         ];
-        lengths.extend((0..24).map(|_| stream.next() % (1 << 24)));
-        lengths.extend((0..8).map(|_| stream.next()));
+        // Miri keeps the fixed lengths and takes fewer of the random ones.
+        let (short, long) = if cfg!(miri) { (4, 2) } else { (24, 8) };
+        lengths.extend((0..short).map(|_| stream.next() % (1 << 24)));
+        lengths.extend((0..long).map(|_| stream.next()));
         lengths
     }
 
     #[test]
     fn portable_and_clmul_multiplies_agree_with_the_matrix_reference() {
         let mut stream = Stream(0x9e37_79b9_7f4a_7c15);
+        // The multiplies differ by width and bit order only, so Miri takes the first algorithm
+        // of each pair.
+        let mut seen = Vec::new();
 
         for config in TEST_ALL_CONFIGS {
             let params = config.get_params();
+            if cfg!(miri) {
+                let shape = (params.width, params.refin);
+                if seen.contains(&shape) {
+                    continue;
+                }
+                seen.push(shape);
+            }
             let crc1 = stream.next() & mask(params.width);
             let crc2 = stream.next() & mask(params.width);
 
