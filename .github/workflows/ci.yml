@@ -27,7 +27,6 @@ env:
   # nightly regression is not mistaken for a finding.
   NIGHTLY_TOOLCHAIN: nightly-2026-09-01
   CARGO_FUZZ_VERSION: 0.13.2
-  CROSS_VERSION: 0.2.5
   # Pinned runtimes for the wasm-test lanes. Bump the emsdk release and the
   # commit its tag names together.
   WASMTIME_VERSION: 50.0.1
@@ -196,14 +195,23 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: taiki-e/install-action@b6b84cf49ebfe0176417bdce007c624f0db37f20 # v2.86.2
+        with:
+          tool: cargo-nextest@0.9.143
       - name: Which tier this runner gets
         run: cargo run --locked --features cli --bin arch-check
       - name: Test all features
-        run: cargo test --locked --workspace --all-features --no-fail-fast
+        run: cargo nextest run --locked --workspace --all-features --no-fail-fast
+      - name: Doctests, all features
+        run: cargo test --locked --doc --workspace --all-features
       - name: Test default features
-        run: cargo test --locked --no-fail-fast
+        run: cargo nextest run --locked --no-fail-fast
+      - name: Doctests, default features
+        run: cargo test --locked --doc
       - name: Test without the narrow widths
-        run: cargo test --locked --no-default-features --features std,cli --no-fail-fast
+        run: cargo nextest run --locked --no-default-features --features std,cli --no-fail-fast
+      - name: Doctests without the narrow widths
+        run: cargo test --locked --doc --no-default-features --features std,cli
 
   # The unit suite with the `std` feature off, on the runners whose tiers it
   # reaches: x86_64 finds its features with CPUID, aarch64 Linux reads them
@@ -244,14 +252,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: taiki-e/install-action@b6b84cf49ebfe0176417bdce007c624f0db37f20 # v2.86.2
+        with:
+          tool: cargo-nextest@0.9.143
       - name: Test without std
-        run: cargo test --locked --no-default-features --features narrow-widths --lib --no-fail-fast
+        run: cargo nextest run --locked --no-default-features --features narrow-widths --lib --no-fail-fast
       - name: Test alloc without std
-        run: cargo test --locked --no-default-features --features alloc,narrow-widths --lib --no-fail-fast
+        run: cargo nextest run --locked --no-default-features --features alloc,narrow-widths --lib --no-fail-fast
       - name: Test cache and generated tables without std
-        run: cargo test --locked --no-default-features --features cache,generated-tables,narrow-widths --lib --no-fail-fast
+        run: cargo nextest run --locked --no-default-features --features cache,generated-tables,narrow-widths --lib --no-fail-fast
       - name: Integration tests without std
-        run: cargo test --locked --no-default-features --features alloc,narrow-widths --test assume_cpu_features --test no_alloc_tests --test no_std_tests
+        run: cargo nextest run --locked --no-default-features --features alloc,narrow-widths --test assume_cpu_features --test no_alloc_tests --test no_std_tests
 
   # 32-bit x86 on Linux runs natively on the x86_64 runner with the multilib
   # toolchain; upstream ran the same targets through cross.
@@ -271,16 +282,21 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: ${{ matrix.target }}
+      - uses: taiki-e/install-action@b6b84cf49ebfe0176417bdce007c624f0db37f20 # v2.86.2
+        with:
+          tool: cargo-nextest@0.9.143
       - name: Install the 32-bit C toolchain
         run: sudo apt-get update && sudo apt-get install -y gcc-multilib
       - name: Which tier this target gets
         run: cargo run --locked --features cli --bin arch-check --target ${{ matrix.target }}
       - name: Test
-        run: cargo test --locked --all-features --target ${{ matrix.target }} --no-fail-fast
+        run: cargo nextest run --locked --all-features --target ${{ matrix.target }} --no-fail-fast
+      - name: Doctests
+        run: cargo test --locked --doc --all-features --target ${{ matrix.target }}
       # i686 finds its features with CPUID; i586 is built without SSE2 and
       # takes only the ones the build enables.
       - name: Test without std
-        run: cargo test --locked --no-default-features --features narrow-widths --lib --target ${{ matrix.target }} --no-fail-fast
+        run: cargo nextest run --locked --no-default-features --features narrow-widths --lib --target ${{ matrix.target }} --no-fail-fast
 
   # 32-bit ARM runs in QEMU's user-mode emulation: the aarch64 runner does not
   # run AArch32 programs. QEMU's `max` CPU has NEON, PMULL and CRC32, so every
@@ -312,25 +328,28 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: armv7-unknown-linux-musleabihf
+      - uses: taiki-e/install-action@b6b84cf49ebfe0176417bdce007c624f0db37f20 # v2.86.2
+        with:
+          tool: cargo-nextest@0.9.143
       - name: Which tier this target gets
         run: cargo run --locked --features cli --bin arch-check --target "$TARGET"
       - name: Test
         if: matrix.suite == 'std'
-        run: cargo test --locked --all-features --lib --bins --tests --target "$TARGET" --no-fail-fast
+        run: cargo nextest run --locked --all-features --lib --bins --tests --target "$TARGET" --no-fail-fast
       # Without std the tier comes from /proc/self/auxv.
       - name: Test without std
         if: matrix.suite == 'no-std'
-        run: cargo test --locked --no-default-features --features narrow-widths --lib --target "$TARGET" --no-fail-fast
+        run: cargo nextest run --locked --no-default-features --features narrow-widths --lib --target "$TARGET" --no-fail-fast
       - name: Test alloc without std
         if: matrix.suite == 'no-std'
-        run: cargo test --locked --no-default-features --features alloc,narrow-widths --lib --target "$TARGET" --no-fail-fast
+        run: cargo nextest run --locked --no-default-features --features alloc,narrow-widths --lib --target "$TARGET" --no-fail-fast
       # With the getauxval feature it comes from the C library.
       - name: Test getauxval without std
         if: matrix.suite == 'no-std'
-        run: cargo test --locked --no-default-features --features getauxval,narrow-widths --lib --target "$TARGET" --no-fail-fast
+        run: cargo nextest run --locked --no-default-features --features getauxval,narrow-widths --lib --target "$TARGET" --no-fail-fast
       - name: Integration tests without std
         if: matrix.suite == 'no-std'
-        run: cargo test --locked --no-default-features --features alloc,narrow-widths --test assume_cpu_features --test no_alloc_tests --test no_std_tests --target "$TARGET"
+        run: cargo nextest run --locked --no-default-features --features alloc,narrow-widths --test assume_cpu_features --test no_alloc_tests --test no_std_tests --target "$TARGET"
 
   test-x86-windows:
     name: test-i686-pc-windows-msvc
@@ -345,14 +364,21 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: i686-pc-windows-msvc
           components: clippy
+      - uses: taiki-e/install-action@b6b84cf49ebfe0176417bdce007c624f0db37f20 # v2.86.2
+        with:
+          tool: cargo-nextest@0.9.143
       - name: Clippy
         run: cargo clippy --locked --all-targets --all-features --target i686-pc-windows-msvc -- -D warnings
       - name: Which tier this target gets
         run: cargo run --locked --features cli --bin arch-check --target i686-pc-windows-msvc
       - name: Test
-        run: cargo test --locked --all-features --target i686-pc-windows-msvc --no-fail-fast
+        run: cargo nextest run --locked --all-features --target i686-pc-windows-msvc --no-fail-fast
+      - name: Doctests
+        run: cargo test --locked --doc --all-features --target i686-pc-windows-msvc
 
   # The table-driven fallback, on big-endian targets with no accelerated tier.
+  # The tests run in QEMU's user-mode emulation, linked by the distribution's
+  # cross compiler against its C library for the target.
   test-software:
     name: test-${{ matrix.target }}
     runs-on: ubuntu-26.04
@@ -360,8 +386,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [powerpc-unknown-linux-gnu, powerpc64-unknown-linux-gnu]
+        include:
+          - target: powerpc-unknown-linux-gnu
+            gnu: powerpc-linux-gnu
+          - target: powerpc64-unknown-linux-gnu
+            gnu: powerpc64-linux-gnu
+    env:
+      TARGET: ${{ matrix.target }}
+      CARGO_TARGET_POWERPC_UNKNOWN_LINUX_GNU_LINKER: powerpc-linux-gnu-gcc
+      CARGO_TARGET_POWERPC_UNKNOWN_LINUX_GNU_RUNNER: qemu-ppc -L /usr/powerpc-linux-gnu
+      CARGO_TARGET_POWERPC64_UNKNOWN_LINUX_GNU_LINKER: powerpc64-linux-gnu-gcc
+      CARGO_TARGET_POWERPC64_UNKNOWN_LINUX_GNU_RUNNER: qemu-ppc64 -L /usr/powerpc64-linux-gnu
     steps:
+      - name: Install QEMU and the cross toolchain
+        run: sudo apt-get update && sudo apt-get install -y qemu-user gcc-${{ matrix.gnu }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -369,14 +407,17 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: ${{ matrix.target }}
-      - name: Install cross
-        run: cargo install cross --locked --version "$CROSS_VERSION"
+      - uses: taiki-e/install-action@b6b84cf49ebfe0176417bdce007c624f0db37f20 # v2.86.2
+        with:
+          tool: cargo-nextest@0.9.143
       - name: Which tier this target gets
-        run: cross run --locked --features cli --bin arch-check --target ${{ matrix.target }}
+        run: cargo run --locked --features cli --bin arch-check --target "$TARGET"
       - name: Test
-        run: cross test --locked --all-features --target ${{ matrix.target }} --no-fail-fast
+        run: cargo nextest run --locked --all-features --target "$TARGET" --no-fail-fast
+      - name: Doctests
+        run: cargo test --locked --doc --all-features --target "$TARGET"
       - name: Test custom parameters without alloc
-        run: cross test --locked --no-default-features --features narrow-widths --target ${{ matrix.target }} --test no_alloc_tests
+        run: cargo nextest run --locked --no-default-features --features narrow-widths --target "$TARGET" --test no_alloc_tests
 
   # Miri interprets the suite and checks every load, pointer and reference
   # against the allocation it came from. It runs no inline assembly, so each
@@ -496,8 +537,11 @@ jobs:
         env:
           RUSTFLAGS: -C target-feature=+crc,+aes,+sha3
         run: cargo build --locked --target ${{ matrix.target }} --no-default-features --features narrow-widths --lib
+      - uses: taiki-e/install-action@b6b84cf49ebfe0176417bdce007c624f0db37f20 # v2.86.2
+        with:
+          tool: cargo-nextest@0.9.143
       - name: no_std tests (on the host)
-        run: cargo test --locked --test no_std_tests
+        run: cargo nextest run --locked --test no_std_tests
 
   wasm:
     name: wasm-${{ matrix.target }}
@@ -523,8 +567,11 @@ jobs:
         run: cargo check --locked --target ${{ matrix.target }} --no-default-features --features cache,panic-handler,narrow-widths --lib
       - name: Release build
         run: cargo build --locked --target ${{ matrix.target }} --no-default-features --features alloc,panic-handler,narrow-widths --lib --release
+      - uses: taiki-e/install-action@b6b84cf49ebfe0176417bdce007c624f0db37f20 # v2.86.2
+        with:
+          tool: cargo-nextest@0.9.143
       - name: WASM tests (on the host)
-        run: cargo test --locked --test wasm_tests
+        run: cargo nextest run --locked --test wasm_tests
       # A module using one algorithm carries that algorithm's table, not all
       # fifty, even without LTO: one 32 KiB table plus code. It was 718 KiB
       # when every call linked every table.
@@ -581,6 +628,9 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: ${{ matrix.target }}
           components: clippy
+      - uses: taiki-e/install-action@b6b84cf49ebfe0176417bdce007c624f0db37f20 # v2.86.2
+        with:
+          tool: cargo-nextest@0.9.143
       - name: Set up wasmtime
         if: matrix.target != 'wasm32-unknown-emscripten'
         uses: bytecodealliance/actions/wasmtime/setup@9152e710e9f7182e4c29ad218e4f335a7b203613 # v1.1.3
@@ -632,29 +682,32 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$TARGET" = wasm32-unknown-emscripten ]; then
-            cargo test --locked --target "$TARGET" --lib --tests --no-fail-fast
+            cargo nextest run --locked --target "$TARGET" --lib --tests --no-fail-fast
           else
-            cargo test --locked --target "$TARGET" --no-fail-fast
+            cargo nextest run --locked --target "$TARGET" --no-fail-fast
+            cargo test --locked --doc --target "$TARGET"
           fi
       - name: Test with cache, generated tables, both digests and the narrow widths
         run: |
           set -euo pipefail
           if [ "$TARGET" = wasm32-unknown-emscripten ]; then
-            cargo test --locked --target "$TARGET" --lib --tests --no-fail-fast \
+            cargo nextest run --locked --target "$TARGET" --lib --tests --no-fail-fast \
               --features cache,generated-tables,digest,digest-0-10,narrow-widths
           else
-            cargo test --locked --target "$TARGET" --no-fail-fast \
+            cargo nextest run --locked --target "$TARGET" --no-fail-fast \
+              --features cache,generated-tables,digest,digest-0-10,narrow-widths
+            cargo test --locked --doc --target "$TARGET" \
               --features cache,generated-tables,digest,digest-0-10,narrow-widths
           fi
       - name: Test custom parameters without alloc
-        run: cargo test --locked --target "$TARGET" --no-default-features --features narrow-widths --test no_alloc_tests
+        run: cargo nextest run --locked --target "$TARGET" --no-default-features --features narrow-widths --test no_alloc_tests
       # The 128-bit reduction in front of the software path, which a build
       # has only when it enables simd128. Emscripten sets its own RUSTFLAGS.
       - name: Library tests with simd128
         if: matrix.target != 'wasm32-unknown-emscripten'
         env:
           RUSTFLAGS: -C target-feature=+simd128
-        run: cargo test --locked --target "$TARGET" --lib --no-fail-fast --features narrow-widths
+        run: cargo nextest run --locked --target "$TARGET" --lib --no-fail-fast --features narrow-widths
       - name: Clippy with simd128
         if: matrix.target == 'wasm32-wasip1'
         env:
