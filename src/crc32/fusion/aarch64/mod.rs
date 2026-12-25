@@ -1044,7 +1044,14 @@ mod tests {
             ("loop iscsi", loop_iscsi, true),
             ("loop iso-hdlc", loop_iso_hdlc, false),
         ];
-        kernels_agree(&kernels, &(0..=1100).collect::<Vec<_>>());
+        // Miri takes every length through two 64-byte turns and each tail after them, then a
+        // spread of the longer ones: the loop is the same at every turn count.
+        let lengths: Vec<usize> = if cfg!(miri) {
+            (0..=200).chain((201..=1100).step_by(29)).collect()
+        } else {
+            (0..=1100).collect()
+        };
+        kernels_agree(&kernels, &lengths);
     }
 
     /// The short entry points, called directly, agree with the reference at every length they
@@ -1222,8 +1229,10 @@ mod tests {
 
     #[test]
     fn test_crc32_iso_hdlc_large_lengths() {
-        // Test 1 MiB just before, at, and just after the folding boundaries
-        for len in 1048575..1048577 {
+        // Test 1 MiB just before, at, and just after the folding boundaries. Miri interprets a
+        // megabyte in minutes; 64 KiB runs the same loops.
+        let long = if cfg!(miri) { 65_536 } else { 1_048_576 };
+        for len in long - 1..long + 1 {
             crc32_iso_hdlc_random(len)
         }
     }
@@ -1253,8 +1262,10 @@ mod tests {
 
     #[test]
     fn test_crc32_iscsi_large_lengths() {
-        // Test 1 MiB just before, at, and just after the folding boundaries
-        for len in 1048575..1048577 {
+        // Test 1 MiB just before, at, and just after the folding boundaries. Miri interprets a
+        // megabyte in minutes; 64 KiB runs the same loops.
+        let long = if cfg!(miri) { 65_536 } else { 1_048_576 };
+        for len in long - 1..long + 1 {
             crc32_iscsi_random(len);
         }
     }
