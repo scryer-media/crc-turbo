@@ -148,10 +148,11 @@
 //! only the features the build enabled, with `-C target-feature=+aes,+crc` for example, and on
 //! 32-bit arm elsewhere it knows of none. A program that knows its CPU has more names them once at
 //! start-up with [`assume_cpu_features`]; on Arm, [`CpuFeatures::from_id_aa64isar0`] and
-//! [`CpuFeatures::from_id_isar5`] read them out of the CPU's ID registers. Other architectures, and
-//! Cortex-M, use the table-driven implementation. So do the soft-float x86, x86_64 and aarch64
-//! targets, such as `x86_64-unknown-none` and `aarch64-unknown-none-softfloat`: their code may not
-//! use the vector registers, which every other kernel needs.
+//! [`CpuFeatures::from_id_isar5`] read them out of the CPU's ID registers. Other architectures,
+//! Cortex-M, and big-endian 32-bit arm and aarch64 use the table-driven implementation. So do the
+//! soft-float x86, x86_64 and aarch64 targets, such as `x86_64-unknown-none` and
+//! `aarch64-unknown-none-softfloat`: their code may not use the vector registers, which every other
+//! kernel needs.
 //!
 //! On aarch64 and 32-bit arm Linux and Android, a build without `std` opens `/proc/self/auxv`,
 //! reads the CPU's features from it and closes it, with direct system calls and no libc. It does
@@ -668,6 +669,21 @@ type CalculatorFn = fn(
     &CrcParams, // CRC implementation parameters
 ) -> u64;
 
+/// The calculator for custom parameters.
+///
+/// The accelerated tiers hold a reflected CRC-64's polynomial and Barrett constant in 64 bits, with
+/// the lowest term of each implied to be 1. A polynomial without an `x^0` term, which no catalogued
+/// CRC has, does not fit that form and takes the table path. Chosen here, once, so neither the
+/// kernels nor the built-in algorithms pay for the check.
+#[inline(always)]
+fn custom_calculator(params: &CrcParams) -> CalculatorFn {
+    if params.width == 64 && params.refin && params.poly & 1 == 0 {
+        arch::software::update
+    } else {
+        Calculator::calculate
+    }
+}
+
 /// Represents a CRC Digest, which is used to compute CRC checksums.
 ///
 /// The `Digest` struct maintains the state of the CRC computation, including
@@ -680,6 +696,10 @@ pub struct Digest {
 
     /// The total amount of data processed so far.
     amount: u64,
+
+    /// The shift of the bytes `amount` lost by wrapping, `x^(8 * 2^64)` modulo the polynomial for
+    /// each wrap, which a digest used as a suffix applies besides `amount`'s own.
+    wrapped: u64,
 
     /// The parameters for the CRC computation, such as polynomial, initial value, etc.
     params: CrcParams,
@@ -776,6 +796,7 @@ impl Digest {
         Self {
             state: params.init_algorithm,
             amount: 0,
+            wrapped: combine::NO_WRAP,
             params,
             calculator,
         }
@@ -802,13 +823,15 @@ impl Digest {
         Ok(Self {
             state: params.init_algorithm,
             amount: 0,
+            wrapped: combine::NO_WRAP,
             params,
             calculator,
         })
     }
 
     /// [`Digest::new_with_init_state`] that returns [`CrcError::MissingParams`] for the `Custom`
-    /// algorithms instead of panicking.
+    /// algorithms instead of panicking. Bits of `init_state` at or above the algorithm's width are
+    /// ignored.
     #[inline]
     pub fn try_new_with_init_state(
         algorithm: CrcAlgorithm,
@@ -817,14 +840,17 @@ impl Digest {
         let (calculator, params) = try_get_calculator_params(algorithm)?;
 
         Ok(Self {
-            state: init_state,
+            state: init_state & combine::mask(params.width),
             amount: 0,
+            wrapped: combine::NO_WRAP,
             params,
             calculator,
         })
     }
 
     /// Creates a new `Digest` instance for the specified CRC algorithm with a custom initial state.
+    ///
+    /// Bits of `init_state` at or above the algorithm's width are ignored.
     ///
     /// # Examples
     ///
@@ -857,8 +883,9 @@ impl Digest {
         let (calculator, params) = get_calculator_params(algorithm);
 
         Self {
-            state: init_state,
+            state: init_state & combine::mask(params.width),
             amount: 0,
+            wrapped: combine::NO_WRAP,
             params,
             calculator,
         }
@@ -894,21 +921,30 @@ impl Digest {
     /// CPU-dependent results. See [`CrcParams`].
     #[inline(always)]
     pub fn new_with_params(params: CrcParams) -> Self {
-        let calculator = Calculator::calculate as CalculatorFn;
+        let calculator = custom_calculator(&params);
 
         Self {
             state: params.init_algorithm,
             amount: 0,
+            wrapped: combine::NO_WRAP,
             params,
             calculator,
         }
     }
 
     /// Updates the CRC state with the given data.
+    ///
+    /// The byte count [`Digest::get_amount`] reports wraps modulo 2^64 if it overflows.
     #[inline(always)]
     pub fn update(&mut self, data: &[u8]) {
         self.state = (self.calculator)(self.state, data, &self.params);
-        self.amount += data.len() as u64;
+
+        let (amount, wraps) = self.amount.overflowing_add(data.len() as u64);
+        self.amount = amount;
+        if wraps {
+            self.wrapped =
+                combine::wrapped_shift(self.wrapped, combine::NO_WRAP, true, &self.params);
+        }
     }
 
     /// Finalizes the CRC computation and returns the result.
@@ -931,16 +967,34 @@ impl Digest {
     pub fn reset(&mut self) {
         self.state = self.params.init_algorithm;
         self.amount = 0;
+        self.wrapped = combine::NO_WRAP;
     }
 
     /// Combines the CRC state with a second `Digest` instance.
     ///
-    /// The byte count [`Digest::get_amount`] reports wraps modulo 2^64 if the sum overflows; the
-    /// checksum does not depend on it.
+    /// The checksum depends on how many bytes `other` has processed, all of which are counted. The
+    /// count [`Digest::get_amount`] reports wraps modulo 2^64 if the sum overflows; the digest
+    /// keeps what the wrap loses, so the checksum stays correct, and so does that of a later
+    /// combine with this digest as `other`.
     #[inline(always)]
     pub fn combine(&mut self, other: &Self) {
-        self.amount = self.amount.wrapping_add(other.amount);
+        let (amount, wraps) = self.amount.overflowing_add(other.amount);
+        self.amount = amount;
         let other_crc = other.finalize();
+
+        if wraps || other.wrapped != combine::NO_WRAP {
+            self.wrapped = combine::wrapped_shift(self.wrapped, other.wrapped, wraps, &self.params);
+        }
+        if other.wrapped != combine::NO_WRAP {
+            self.state = combine::checksums_past_wrap(
+                self.state ^ self.params.xorout,
+                other_crc,
+                other.amount,
+                other.wrapped,
+                &self.params,
+            ) ^ self.params.xorout;
+            return;
+        }
 
         // note the xorout for the input, since it's already been applied so it has to be removed,
         // and then re-adding it on the final output
@@ -952,7 +1006,7 @@ impl Digest {
         ) ^ self.params.xorout;
     }
 
-    /// Gets the amount of data processed so far
+    /// Gets the amount of data processed so far, in bytes modulo 2^64
     #[inline(always)]
     pub fn get_amount(&self) -> u64 {
         self.amount
@@ -980,6 +1034,24 @@ impl Digest {
     }
 }
 
+/// How many of the leading buffers of these lengths have a total that fits a `usize`, and that
+/// total. A list may name the same memory many times, so the whole of it need not fit.
+#[cfg(feature = "std")]
+#[inline(always)]
+fn countable_buffers(lengths: impl Iterator<Item = usize>) -> (usize, usize) {
+    let mut count = 0;
+    let mut total = 0usize;
+    for length in lengths {
+        let Some(sum) = total.checked_add(length) else {
+            break;
+        };
+        total = sum;
+        count += 1;
+    }
+
+    (count, total)
+}
+
 #[cfg(feature = "std")]
 impl Write for Digest {
     #[inline(always)]
@@ -990,13 +1062,11 @@ impl Write for Digest {
 
     #[inline(always)]
     fn write_vectored(&mut self, bufs: &[std::io::IoSlice<'_>]) -> std::io::Result<usize> {
-        let len: usize = bufs
-            .iter()
-            .map(|buf| {
-                self.update(buf);
-                buf.len()
-            })
-            .sum();
+        // Only the buffers the returned count covers are hashed.
+        let (count, len) = countable_buffers(bufs.iter().map(|buf| buf.len()));
+        for buf in &bufs[..count] {
+            self.update(buf);
+        }
 
         Ok(len)
     }
@@ -1435,7 +1505,7 @@ fn checksum_by_table(algorithm: CrcAlgorithm, buf: &[u8]) -> u64 {
 /// unmodified: the fields are not validated here, and edited fields can panic or give
 /// CPU-dependent results. See [`CrcParams`].
 pub fn checksum_with_params(params: CrcParams, buf: &[u8]) -> u64 {
-    let calculator = Calculator::calculate as CalculatorFn;
+    let calculator = custom_calculator(&params);
 
     calculator(params.init_algorithm, buf, &params) ^ params.xorout
 }
@@ -2625,6 +2695,205 @@ mod lib {
     fn check_file(params: CrcParams, file_path: &str, check: u64) {
         let result = checksum_file_with_params(params, file_path, None).unwrap();
         assert_eq!(result, check);
+    }
+
+    /// The algorithms the count-wrap tests run: a reflected CRC of each of two widths and a forward
+    /// one of each of two, none with an initial register of zero.
+    const WRAP_ALGORITHMS: [CrcAlgorithm; 4] = [
+        CrcAlgorithm::Crc32IsoHdlc,
+        CrcAlgorithm::Crc64Xz,
+        CrcAlgorithm::Crc32Bzip2,
+        CrcAlgorithm::Crc16Ibm3740,
+    ];
+
+    fn combined(first: &Digest, second: &Digest) -> Digest {
+        let mut digest = *first;
+        digest.combine(second);
+        digest
+    }
+
+    /// A digest of 2^64 bytes counts 0 of them, and is still a correct suffix.
+    #[test]
+    fn a_digest_whose_count_wrapped_combines_as_a_suffix() {
+        for algorithm in WRAP_ALGORITHMS {
+            let mut seed = Digest::new(algorithm);
+            seed.update(&[0]);
+            let mut half = seed;
+            for _ in 0..63 {
+                half = combined(&half, &half);
+            }
+            let large = combined(&half, &half);
+            assert_eq!(half.get_amount(), 1 << 63);
+            assert_eq!(large.get_amount(), 0);
+
+            // Every byte is zero, so any grouping of as many bytes has the same checksum; here the
+            // expected one appends suffixes whose counts did not wrap.
+            let expected = combined(&large, &seed).finalize();
+            assert_eq!(
+                combined(&seed, &large).finalize(),
+                expected,
+                "{algorithm:?}"
+            );
+            if matches!(algorithm, CrcAlgorithm::Crc32IsoHdlc) {
+                assert_eq!(expected, 0x41d9_12ff);
+            }
+
+            let twice = combined(&combined(&large, &half), &half);
+            let both = combined(&large, &large);
+            assert_eq!(both.finalize(), twice.finalize(), "{algorithm:?}");
+            // Two wraps, reached by either route, carry the same shift.
+            assert_eq!(
+                combined(&seed, &both).finalize(),
+                combined(&twice, &seed).finalize(),
+                "{algorithm:?}"
+            );
+            assert_eq!(
+                combined(&seed, &twice).finalize(),
+                combined(&twice, &seed).finalize(),
+                "{algorithm:?}"
+            );
+
+            let mut reused = large;
+            reused.reset();
+            reused.update(&[0]);
+            assert_eq!(
+                combined(&seed, &reused).finalize(),
+                combined(&seed, &seed).finalize(),
+                "{algorithm:?}"
+            );
+        }
+    }
+
+    /// An update that takes the byte count past `u64::MAX` wraps it, and the digest is the one a
+    /// combine gives, as a prefix and as a suffix.
+    #[test]
+    fn updating_past_the_byte_count_wraps() {
+        for algorithm in WRAP_ALGORITHMS {
+            let mut one = Digest::new(algorithm);
+            one.update(b"a");
+            let mut full = one;
+            for _ in 0..63 {
+                full = combined(&full, &full);
+                full.update(b"a");
+            }
+            assert_eq!(full.get_amount(), u64::MAX);
+
+            let mut updated = full;
+            updated.update(b"a");
+            assert_eq!(updated.get_amount(), 0);
+            assert_eq!(
+                updated.finalize(),
+                combined(&full, &one).finalize(),
+                "{algorithm:?}"
+            );
+            assert_eq!(
+                combined(&one, &updated).finalize(),
+                combined(&updated, &one).finalize(),
+                "{algorithm:?}"
+            );
+        }
+    }
+
+    /// Bits of an initial state at or above the width are not in the register.
+    #[test]
+    fn an_init_state_is_kept_to_its_width() {
+        let data = [0xa5u8; 96];
+        for algorithm in [CrcAlgorithm::Crc16Arc, CrcAlgorithm::Crc16Ibm3740] {
+            for outside in [
+                Digest::new_with_init_state(algorithm, 0x1_0000),
+                Digest::try_new_with_init_state(algorithm, 0x1_0000).unwrap(),
+            ] {
+                let zero = Digest::new_with_init_state(algorithm, 0);
+                assert_eq!(outside.get_state(), 0);
+                assert_eq!(outside.finalize(), zero.finalize());
+
+                let (mut whole, mut split, mut expected) = (outside, outside, zero);
+                whole.update(&data);
+                split.update(&data[..1]);
+                split.update(&data[1..]);
+                expected.update(&data);
+                assert_eq!(whole.finalize(), expected.finalize(), "{algorithm:?}");
+                assert_eq!(split.finalize(), expected.finalize(), "{algorithm:?}");
+            }
+        }
+        let all = Digest::new_with_init_state(CrcAlgorithm::Crc64Xz, u64::MAX);
+        assert_eq!(all.get_state(), u64::MAX);
+    }
+
+    /// A reflected CRC-64 by the definition, a bit at a time.
+    fn bitwise_reflected_crc64(poly: u64, init: u64, data: &[u8]) -> u64 {
+        let poly = poly.reverse_bits();
+        data.iter().fold(init.reverse_bits(), |crc, &byte| {
+            (0..8).fold(crc ^ u64::from(byte), |crc, _| {
+                (crc >> 1) ^ (poly & 0u64.wrapping_sub(crc & 1))
+            })
+        })
+    }
+
+    /// A reflected CRC-64 is the definition's for a polynomial without an `x^0` term too.
+    #[test]
+    fn a_reflected_crc64_with_an_even_polynomial_is_the_definition() {
+        let mut block = [0u8; 16];
+        block[8] = 1;
+        let params = CrcParams::try_new("custom", 64, 2, 0, true, 0, 0).unwrap();
+        assert_eq!(checksum_with_params(params, &block), 0x4000_0000_0000_0000);
+
+        let data: Vec<u8> = (0..70_000u32)
+            .map(|i| (i.wrapping_mul(0x9E37_79B9) >> 24) as u8)
+            .collect();
+        for poly in [0, 2, 0x42F0_E1EB_A9EA_3692, 0x42F0_E1EB_A9EA_3693] {
+            for init in [0, 0x1234_5678_9abc_def0] {
+                let params = CrcParams::try_new("custom", 64, poly, init, true, 0, 0).unwrap();
+                for len in [0usize, 1, 15, 16, 17, 127, 128, 129, 1000, 70_000] {
+                    if cfg!(miri) && len > 1000 {
+                        continue;
+                    }
+                    let data = &data[..len];
+                    let expected = bitwise_reflected_crc64(poly, init, data);
+                    assert_eq!(
+                        checksum_with_params(params, data),
+                        expected,
+                        "poly {poly:#x} init {init:#x} length {len}"
+                    );
+                    for chunk in [7, 200, 4096] {
+                        let mut digest = Digest::new_with_params(params);
+                        for piece in data.chunks(chunk) {
+                            digest.update(piece);
+                        }
+                        assert_eq!(
+                            digest.finalize(),
+                            expected,
+                            "poly {poly:#x} init {init:#x} length {len} chunk {chunk}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "std")]
+    fn a_vectored_write_hashes_what_it_counts() {
+        use std::io::IoSlice;
+
+        let bufs = [&b"12"[..], b"", b"3456", b"789"].map(IoSlice::new);
+        let mut digest = Digest::new(CrcAlgorithm::Crc32IsoHdlc);
+        assert_eq!(digest.write_vectored(&bufs).unwrap(), 9);
+        assert_eq!(digest.get_amount(), 9);
+        assert_eq!(digest.finalize(), 0xcbf43926);
+
+        assert_eq!(countable_buffers([].into_iter()), (0, 0));
+        assert_eq!(countable_buffers([2, 0, 4, 3].into_iter()), (4, 9));
+        // A total of exactly `usize::MAX` fits; the first buffer past it and all after it wait.
+        assert_eq!(
+            countable_buffers([usize::MAX - 1, 1, 0].into_iter()),
+            (3, usize::MAX)
+        );
+        assert_eq!(
+            countable_buffers([5, usize::MAX - 5, 1, 0].into_iter()),
+            (2, usize::MAX)
+        );
+        assert_eq!(countable_buffers([5, usize::MAX, 1].into_iter()), (1, 5));
     }
 
     /// Skipping for Miri runs due to isolation constraints, underlying code other than I/O already

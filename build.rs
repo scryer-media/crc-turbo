@@ -10,6 +10,9 @@
 //! two has. 32-bit x86 without SSE2 is an older CPU where there is an operating system (`i586`),
 //! and has its kernels; where there is none it is taken to be soft-float.
 //!
+//! The aarch64 kernels read their input in little-endian order, so a big-endian target takes the
+//! table path and the cfg has no value there either.
+//!
 //! The build can enable SSE2 on a soft-float x86 target, which stays soft-float, and no cfg tells.
 //! So those targets are listed by name, in [`SOFT_FLOAT_X86`]. Only a build that also disables
 //! `soft-float`, which the compiler warns about, has the kernels on one.
@@ -54,7 +57,7 @@ fn main() {
         && !var("CARGO_ENCODED_RUSTFLAGS").is_ok_and(|flags| flags.contains("-soft-float"));
     let sse2 = has("TARGET_FEATURE", "sse2");
     let vector_registers = match arch.as_str() {
-        "aarch64" => has("TARGET_FEATURE", "neon"),
+        "aarch64" => has("TARGET_FEATURE", "neon") && cfg("TARGET_ENDIAN") == "little",
         "x86_64" => sse2 && !soft_float_x86,
         "x86" => (sse2 || !matches!(os.as_str(), "none" | "uefi")) && !soft_float_x86,
         _ => false,

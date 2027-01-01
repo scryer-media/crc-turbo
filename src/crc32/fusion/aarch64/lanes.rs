@@ -210,7 +210,7 @@ macro_rules! lane_kernel {
             }
 
             while len >= 8 {
-                crc0 = $crc_d(crc0, (buf as *const u64).read_unaligned());
+                crc0 = $crc_d(crc0, u64::from_le((buf as *const u64).read_unaligned()));
                 buf = buf.add(8);
                 len -= 8;
             }
@@ -307,7 +307,7 @@ macro_rules! stream_kernel {
                 len -= 1;
             }
             if (buf as usize & 8) != 0 && len >= 8 {
-                crc0 = $crc_d(crc0, (buf as *const u64).read());
+                crc0 = $crc_d(crc0, u64::from_le((buf as *const u64).read()));
                 buf = buf.add(8);
                 len -= 8;
             }
@@ -325,7 +325,7 @@ macro_rules! stream_kernel {
                 buf2 = buf2.add(48);
 
                 // Both pointers are 16-byte aligned here, and `klen` is a multiple of 16.
-                let word = |p: *const u8| (p as *const u64).read();
+                let word = |p: *const u8| u64::from_le((p as *const u64).read());
                 let k = load_key(&K_48);
                 for _ in 1..blk {
                     x0 = fold_pair_adjacent(x0, k, load(buf2));

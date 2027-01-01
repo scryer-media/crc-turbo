@@ -344,6 +344,17 @@ macro_rules! lanes {
                 "vmov r3, r12, d1",
                 concat!($w, " r0, r0, r3"),
                 concat!($w, " r0, r0, r12"),
+                // Bytes to a word boundary: the vector loads above take any address, and the word
+                // and halfword loads below are aligned.
+                "9:",
+                "tst r1, #3",
+                "beq 5f",
+                "cmp r2, #0",
+                "beq 8f",
+                "ldrb r3, [r1], #1",
+                concat!($b, " r0, r0, r3"),
+                "sub r2, r2, #1",
+                "b 9b",
                 // Words, then a halfword and a byte.
                 "5:",
                 "cmp r2, #4",

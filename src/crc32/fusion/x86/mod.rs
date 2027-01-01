@@ -836,7 +836,10 @@ unsafe fn xnmodp_iscsi_sse(mut n: u64) -> u32 {
 #[inline]
 #[target_feature(enable = "pclmulqdq")]
 unsafe fn crc_shift_iscsi_sse(crc: u32, nbytes: usize) -> __m128i {
-    clmul_scalar_sse(crc, xnmodp_iscsi_sse((nbytes * 8 - 33) as u64))
+    clmul_scalar_sse(
+        crc,
+        xnmodp_iscsi_sse(crate::crc32::powers::shift_exponent(nbytes)),
+    )
 }
 
 #[inline]

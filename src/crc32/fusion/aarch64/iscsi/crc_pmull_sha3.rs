@@ -42,7 +42,7 @@ pub(crate) unsafe fn crc32_iscsi_eor3_v9s3x2e_s3(
 
     // Handle 8-byte alignment
     if (buf as usize & 8) != 0 && len >= 8 {
-        crc0 = __crc32cd(crc0, *(buf as *const u64));
+        crc0 = __crc32cd(crc0, u64::from_le(*(buf as *const u64)));
         buf = buf.add(8);
         len -= 8;
     }
@@ -123,12 +123,12 @@ pub(crate) unsafe fn crc32_iscsi_eor3_v9s3x2e_s3(
                 x8 = veor3q_u64(x8, y8, vld1q_u64(buf2.add(128) as *const u64));
             }
 
-            crc0 = __crc32cd(crc0, *(buf as *const u64));
-            crc1 = __crc32cd(crc1, *(buf.add(klen) as *const u64));
-            crc2 = __crc32cd(crc2, *(buf.add(klen * 2) as *const u64));
-            crc0 = __crc32cd(crc0, *(buf.add(8) as *const u64));
-            crc1 = __crc32cd(crc1, *(buf.add(klen + 8) as *const u64));
-            crc2 = __crc32cd(crc2, *(buf.add(klen * 2 + 8) as *const u64));
+            crc0 = __crc32cd(crc0, u64::from_le(*(buf as *const u64)));
+            crc1 = __crc32cd(crc1, u64::from_le(*(buf.add(klen) as *const u64)));
+            crc2 = __crc32cd(crc2, u64::from_le(*(buf.add(klen * 2) as *const u64)));
+            crc0 = __crc32cd(crc0, u64::from_le(*(buf.add(8) as *const u64)));
+            crc1 = __crc32cd(crc1, u64::from_le(*(buf.add(klen + 8) as *const u64)));
+            crc2 = __crc32cd(crc2, u64::from_le(*(buf.add(klen * 2 + 8) as *const u64)));
 
             buf = buf.add(16);
             buf2 = buf2.add(144);
@@ -182,12 +182,12 @@ pub(crate) unsafe fn crc32_iscsi_eor3_v9s3x2e_s3(
         x0 = veor3q_u64(x0, y0, x4);
 
         // Final scalar chunk
-        crc0 = __crc32cd(crc0, *(buf as *const u64));
-        crc1 = __crc32cd(crc1, *(buf.add(klen) as *const u64));
-        crc2 = __crc32cd(crc2, *(buf.add(klen * 2) as *const u64));
-        crc0 = __crc32cd(crc0, *(buf.add(8) as *const u64));
-        crc1 = __crc32cd(crc1, *(buf.add(klen + 8) as *const u64));
-        crc2 = __crc32cd(crc2, *(buf.add(klen * 2 + 8) as *const u64));
+        crc0 = __crc32cd(crc0, u64::from_le(*(buf as *const u64)));
+        crc1 = __crc32cd(crc1, u64::from_le(*(buf.add(klen) as *const u64)));
+        crc2 = __crc32cd(crc2, u64::from_le(*(buf.add(klen * 2) as *const u64)));
+        crc0 = __crc32cd(crc0, u64::from_le(*(buf.add(8) as *const u64)));
+        crc1 = __crc32cd(crc1, u64::from_le(*(buf.add(klen + 8) as *const u64)));
+        crc2 = __crc32cd(crc2, u64::from_le(*(buf.add(klen * 2 + 8) as *const u64)));
 
         let vc0 = crc_shift_iscsi(crc0, klen * 2 + blk * 144);
         let vc1 = crc_shift_iscsi(crc1, klen + blk * 144);
@@ -209,9 +209,9 @@ pub(crate) unsafe fn crc32_iscsi_eor3_v9s3x2e_s3(
 
         // Main loop
         loop {
-            crc0 = __crc32cd(crc0, *(buf as *const u64));
-            crc1 = __crc32cd(crc1, *(buf.add(klen) as *const u64));
-            crc2 = __crc32cd(crc2, *(buf.add(klen * 2) as *const u64));
+            crc0 = __crc32cd(crc0, u64::from_le(*(buf as *const u64)));
+            crc1 = __crc32cd(crc1, u64::from_le(*(buf.add(klen) as *const u64)));
+            crc2 = __crc32cd(crc2, u64::from_le(*(buf.add(klen * 2) as *const u64)));
             buf = buf.add(8);
             len -= 24;
             if len < 32 {
@@ -226,13 +226,13 @@ pub(crate) unsafe fn crc32_iscsi_eor3_v9s3x2e_s3(
         // Final 8 bytes
         buf = buf.add(klen * 2);
         crc0 = crc2;
-        crc0 = __crc32cd(crc0, *(buf as *const u64) ^ vc);
+        crc0 = __crc32cd(crc0, u64::from_le(*(buf as *const u64)) ^ vc);
         buf = buf.add(8);
         len -= 8;
     }
 
     while len >= 8 {
-        crc0 = __crc32cd(crc0, *(buf as *const u64));
+        crc0 = __crc32cd(crc0, u64::from_le(*(buf as *const u64)));
         buf = buf.add(8);
         len -= 8;
     }
@@ -261,7 +261,7 @@ pub(crate) unsafe fn shift_iscsi(nbytes: usize) -> u32 {
         shifts::Shift::Product(near, far) => {
             __crc32cd(0, vgetq_lane_u64(clmul_scalar(near, far), 0))
         }
-        shifts::Shift::Beyond => xnmodp_crc32_iscsi((nbytes * 8 - 33) as u64),
+        shifts::Shift::Beyond => xnmodp_crc32_iscsi(crate::crc32::powers::shift_exponent(nbytes)),
     }
 }
 
