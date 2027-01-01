@@ -529,10 +529,10 @@ own changelog up to the fork point continues below, unchanged.
 - `Digest::combine` and `Digest::update` wrap the byte count instead of
   overflowing, a digest whose count wrapped still combines correctly, and
   the public table generators assert their width.
-- Bits of an initial value at or above the CRC's width are ignored, a
-  custom reflected CRC-64 without an `x^0` term and every CRC on big-endian
-  aarch64 take the table path, and the C library rejects a length above
-  `PTRDIFF_MAX` with its `LengthTooLarge` error. See 2.0.1.
+- Bits of an initial value or an `xorout` at or above the CRC's width are
+  ignored, a custom reflected CRC-64 without an `x^0` term and every CRC on
+  big-endian aarch64 take the table path, and the C library rejects a length
+  above `PTRDIFF_MAX` with its `LengthTooLarge` error. See 2.0.1.
 
 ### Checksum CLI
 
@@ -587,6 +587,11 @@ library accepts. The Rust API is unchanged.
   `CrcParams::new`, `try_new` and `with_keys` for forward CRCs and in
   `Digest::new_with_init_state` and `try_new_with_init_state`.
   `CrcParams::init` keeps the value given.
+- Bits of an `xorout` at or above the CRC's width are ignored, in
+  `CrcParams::new`, `try_new` and `with_keys` and in the C library's
+  parameters, and `CrcParams::xorout` holds the value without them. A
+  checksum read from a digest is then the same before and after
+  `Digest::combine`.
 - CRC-32/ISCSI on 32-bit x86 is correct for buffers long enough that the
   kernel joins partial CRCs across 512 MiB or more.
 - Big-endian aarch64 takes the table path. The aarch64 kernels read their

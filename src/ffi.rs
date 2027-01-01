@@ -425,7 +425,7 @@ fn try_params_from_ffi(value: &CrcTurboParams) -> Result<CrcParams, CrcTurboErro
         init_algorithm,
         refin: value.refin,
         refout: value.refout,
-        xorout: value.xorout,
+        xorout: value.xorout & crate::combine::mask(value.width),
         check: value.check,
         keys: storage,
     })
