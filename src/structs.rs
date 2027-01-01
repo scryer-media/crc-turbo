@@ -154,7 +154,8 @@ impl CrcParams {
     /// [`CrcParams::new`] that returns an error instead of panicking:
     /// [`CrcError::UnsupportedWidth`] for a width other than 5, 8, 16, 31, 32 or 64, and
     /// [`CrcError::PolyOutsideWidth`] for a polynomial with a bit set at or above bit `width`
-    /// (the implicit top bit is not written).
+    /// (the implicit top bit is not written). Bits of `init` and `xorout` at or above bit `width`
+    /// are ignored.
     ///
     /// # Examples
     ///
@@ -204,7 +205,8 @@ impl CrcParams {
             init_algorithm,
             refin: reflected,
             refout: reflected,
-            xorout,
+            // Bits at or above the width are not part of a CRC of that width.
+            xorout: xorout & crate::combine::mask(width),
             check,
             keys,
         })
@@ -261,7 +263,7 @@ impl CrcParams {
             init_algorithm: initial_state(width, init, reflected),
             refin: reflected,
             refout: reflected,
-            xorout,
+            xorout: xorout & crate::combine::mask(width),
             check,
             keys: crate::CrcKeysStorage::from_keys_fold_256(keys),
         }
@@ -296,10 +298,11 @@ impl CrcParams {
 /// reflection, and the reflected kernels hold the register bit-reversed, so a reflected CRC
 /// starts from `init` reversed within its width. The catalogued reflected CRC-32s and CRC-64s
 /// start from 0 or all ones, which the reversal leaves alone; CRC-16/RIELLO (init 0xB2AA) is
-/// one it does not.
+/// one it does not. Bits of `init` at or above `width` are not part of the register, and neither
+/// bit order keeps them.
 pub(crate) const fn initial_state(width: u8, init: u64, reflected: bool) -> u64 {
     match (reflected, width) {
-        (false, _) => init,
+        (false, _) => init & crate::combine::mask(width),
         (true, 5) => ((init as u8).reverse_bits() >> 3) as u64,
         (true, 8) => (init as u8).reverse_bits() as u64,
         (true, 16) => (init as u16).reverse_bits() as u64,
@@ -412,6 +415,82 @@ mod initial_state_tests {
         assert_eq!(initial_state(31, 0x7fff_ffff, true), 0x7fff_ffff);
         assert_eq!(initial_state(5, 0x01, false), 0x01);
         assert_eq!(initial_state(31, 0x4000_0000, false), 0x4000_0000);
+    }
+
+    /// Bits of a forward init at or above the width are not in the register, and the public field
+    /// keeps the value it was given.
+    #[test]
+    fn a_forward_init_is_kept_to_its_width() {
+        assert_eq!(initial_state(5, 0x20, false), 0);
+        assert_eq!(initial_state(16, 0x1_b2aa, false), 0xb2aa);
+        assert_eq!(initial_state(31, 0x8000_0000, false), 0);
+        assert_eq!(initial_state(32, 1 << 32, false), 0);
+        assert_eq!(initial_state(64, u64::MAX, false), u64::MAX);
+
+        for (width, poly, init) in [
+            #[cfg(feature = "narrow-widths")]
+            (5u8, 0x05u64, 0x20u64),
+            (16, 0x1021, 0x1_0000),
+            #[cfg(feature = "narrow-widths")]
+            (31, 0x04c1_1db7, 0x8000_0000),
+            (32, 0x04c1_1db7, 1 << 32),
+        ] {
+            let made = CrcParams::new("custom", width, poly, init, false, 0, 0);
+            let keys = made.keys.to_keys_array_23();
+            let kept = CrcParams::with_keys("custom", width, poly, init, false, 0, 0, keys);
+            let zero = CrcParams::new("custom", width, poly, 0, false, 0, 0);
+            for params in [made, kept] {
+                assert_eq!(params.init, init);
+                assert_eq!(crate::checksum_with_params(params, b""), 0);
+                for len in [1usize, 15, 16, 96, 300] {
+                    let data = [0x5a; 300];
+                    assert_eq!(
+                        crate::checksum_with_params(params, &data[..len]),
+                        crate::checksum_with_params(zero, &data[..len]),
+                        "width {width} length {len}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Bits of an `xorout` at or above the width are not in the checksum, whether it is read
+    /// from a digest directly or after a combine.
+    #[test]
+    fn an_xorout_is_kept_to_its_width() {
+        for (width, poly, reflected) in [
+            (16u8, 0x8005u64, true),
+            (16, 0x1021, false),
+            (32, 0x04c1_1db7, true),
+            (32, 0x04c1_1db7, false),
+        ] {
+            let inside = u64::MAX >> (64 - width);
+            let outside = inside | 1 << width | 1 << 63;
+            let made = CrcParams::new("custom", width, poly, 0, reflected, outside, 0);
+            let keys = made.keys.to_keys_array_23();
+            let kept = CrcParams::with_keys("custom", width, poly, 0, reflected, outside, 0, keys);
+            let expected = CrcParams::new("custom", width, poly, 0, reflected, inside, 0);
+            for params in [made, kept] {
+                assert_eq!(params.xorout, inside);
+                assert_eq!(
+                    crate::checksum_with_params(params, b"ab"),
+                    crate::checksum_with_params(expected, b"ab"),
+                    "width {width} reflected {reflected}"
+                );
+
+                let mut whole = crate::Digest::new_with_params(params);
+                whole.update(b"ab");
+                let mut first = crate::Digest::new_with_params(params);
+                first.update(b"a");
+                let mut second = crate::Digest::new_with_params(params);
+                second.update(b"b");
+                first.combine(&second);
+                assert_eq!(first.finalize(), whole.finalize());
+                assert_eq!(whole.finalize() >> width, 0);
+            }
+        }
+        let all = CrcParams::new("custom", 64, 0x1b, 0, true, u64::MAX, 0);
+        assert_eq!(all.xorout, u64::MAX);
     }
 
     #[test]

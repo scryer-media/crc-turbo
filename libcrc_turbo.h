@@ -63,6 +63,10 @@ typedef enum CrcTurboError {
    * parameters are returned without keys
    */
   KeyStorageFull = 11,
+  /**
+   * A length is larger than any one object can be (PTRDIFF_MAX bytes); nothing was read
+   */
+  LengthTooLarge = 12,
 } CrcTurboError;
 
 /**
@@ -235,6 +239,8 @@ struct CrcTurboDigestHandle *crc_turbo_digest_new_with_params(struct CrcTurboPar
 
 /**
  * Updates the Digest with data
+ * len may be at most half the address space (PTRDIFF_MAX): a larger one sets LengthTooLarge and
+ * leaves the Digest as it was
  */
 void crc_turbo_digest_update(struct CrcTurboDigestHandle *handle, const char *data, uintptr_t len);
 
@@ -281,12 +287,14 @@ uint64_t crc_turbo_digest_get_state(struct CrcTurboDigestHandle *handle);
 /**
  * Helper method to calculate a CRC checksum directly for a string using algorithm
  * Returns 0 on error (e.g. null data pointer)
+ * len may be at most half the address space (PTRDIFF_MAX): a larger one sets LengthTooLarge
  */
 uint64_t crc_turbo_checksum(enum CrcTurboAlgorithm algorithm, const char *data, uintptr_t len);
 
 /**
  * Helper method to calculate a CRC checksum directly for data using custom parameters
  * Returns 0 if parameters are invalid or data is null
+ * len may be at most half the address space (PTRDIFF_MAX): a larger one sets LengthTooLarge
  * Call crc_turbo_get_last_error() to get the specific error code
  * params must be as crc_turbo_get_custom_params() returned them: their keys are not checked
  * against width and poly on each call (see CrcTurboParams)
@@ -298,6 +306,7 @@ uint64_t crc_turbo_checksum_with_params(struct CrcTurboParams params,
 /**
  * Helper method to just calculate a CRC checksum directly for a file using algorithm
  * Returns 0 if path is null or file I/O fails
+ * path_len may be at most half the address space (PTRDIFF_MAX): a larger one sets LengthTooLarge
  * Call crc_turbo_get_last_error() to get the specific error code
  */
 uint64_t crc_turbo_checksum_file(enum CrcTurboAlgorithm algorithm,
@@ -307,6 +316,7 @@ uint64_t crc_turbo_checksum_file(enum CrcTurboAlgorithm algorithm,
 /**
  * Helper method to calculate a CRC checksum directly for a file using custom parameters
  * Returns 0 if parameters are invalid, path is null, or file I/O fails
+ * path_len may be at most half the address space (PTRDIFF_MAX): a larger one sets LengthTooLarge
  * Call crc_turbo_get_last_error() to get the specific error code
  */
 uint64_t crc_turbo_checksum_file_with_params(struct CrcTurboParams params,
@@ -377,6 +387,7 @@ const char *crc_turbo_get_version(void);
  * https://reveng.sourceforge.io/crc-catalogue/all.htm#crc.cat.crc-32-iscsi
  *
  * Returns 0 on error (e.g. null data pointer)
+ * len may be at most half the address space (PTRDIFF_MAX): a larger one sets LengthTooLarge
  */
 uint32_t crc_turbo_crc32_iscsi(const char *data, uintptr_t len);
 
@@ -387,6 +398,7 @@ uint32_t crc_turbo_crc32_iscsi(const char *data, uintptr_t len);
  * https://reveng.sourceforge.io/crc-catalogue/all.htm#crc.cat.crc-32-iso-hdlc
  *
  * Returns 0 on error (e.g. null data pointer)
+ * len may be at most half the address space (PTRDIFF_MAX): a larger one sets LengthTooLarge
  */
 uint32_t crc_turbo_crc32_iso_hdlc(const char *data, uintptr_t len);
 
@@ -396,6 +408,7 @@ uint32_t crc_turbo_crc32_iso_hdlc(const char *data, uintptr_t len);
  * https://reveng.sourceforge.io/crc-catalogue/all.htm#crc.cat.crc-64-nvme
  *
  * Returns 0 on error (e.g. null data pointer)
+ * len may be at most half the address space (PTRDIFF_MAX): a larger one sets LengthTooLarge
  */
 uint64_t crc_turbo_crc64_nvme(const char *data, uintptr_t len);
 

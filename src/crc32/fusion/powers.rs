@@ -46,6 +46,14 @@ pub(crate) const fn x_to_the(mut n: u64, poly: u32) -> u32 {
     result
 }
 
+/// `8 * nbytes - 33`: the power of `x` that moves a CRC past the `nbytes` bytes after it, less the
+/// 33 the CRC32 instruction's own reduction supplies. The count is widened before it is turned
+/// into bits, which pass 32 bits from 512 MiB on a 32-bit target. `nbytes` is at least 8.
+#[cfg(any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64"))]
+pub(crate) const fn shift_exponent(nbytes: usize) -> u64 {
+    nbytes as u64 * 8 - 33
+}
+
 /// The pair of multipliers that folds a 128-bit lane `distance` bytes forward, in the order the
 /// kernels load them: `x^(8 * distance + 31)` for the low half, `x^(8 * distance - 33)` for the
 /// high half, both mod P. This is the fast-crc32 generator's key, so a lane folded with it ends
@@ -69,4 +77,22 @@ pub(crate) const fn iscsi_fold_keys(distance: usize) -> [u64; 2] {
 #[cfg(any(target_arch = "aarch64", crc_turbo_arm_kernels))]
 pub(crate) const fn iso_hdlc_fold_keys(distance: usize) -> [u64; 2] {
     fold_keys(distance, (CRC32_ISO_HDLC.poly as u32).reverse_bits())
+}
+
+#[cfg(all(
+    test,
+    any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64")
+))]
+mod tests {
+    use super::shift_exponent;
+
+    /// At 2^29 bytes the bit count no longer fits 32 bits.
+    #[test]
+    fn a_shift_exponent_keeps_every_bit_of_the_byte_count() {
+        assert_eq!(shift_exponent(8), 31);
+        assert_eq!(shift_exponent((1 << 29) - 8), (1u64 << 32) - 64 - 33);
+        assert_eq!(shift_exponent(1 << 29), (1u64 << 32) - 33);
+        assert_eq!(shift_exponent((1 << 29) + 8), (1u64 << 32) + 64 - 33);
+        assert_eq!(shift_exponent(3 << 29), 3 * (1u64 << 32) - 33);
+    }
 }

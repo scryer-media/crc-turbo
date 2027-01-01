@@ -526,8 +526,13 @@ own changelog up to the fork point continues below, unchanged.
   name passed to `crc_turbo_get_custom_params`.
 - Custom parameters work in a build without `alloc`, where crc-fast
   panicked.
-- `Digest::combine` wraps the byte count instead of overflowing, and the
-  public table generators assert their width.
+- `Digest::combine` and `Digest::update` wrap the byte count instead of
+  overflowing, a digest whose count wrapped still combines correctly, and
+  the public table generators assert their width.
+- Bits of an initial value or an `xorout` at or above the CRC's width are
+  ignored, a custom reflected CRC-64 without an `x^0` term and every CRC on
+  big-endian aarch64 take the table path, and the C library rejects a length
+  above `PTRDIFF_MAX` with its `LengthTooLarge` error. See 2.0.1.
 
 ### Checksum CLI
 
@@ -562,6 +567,47 @@ own changelog up to the fork point continues below, unchanged.
 - The `arch` module, public in crc-fast, is private, and `CrcParams` and
   `CrcKeysStorage` are `#[non_exhaustive]`, with `CrcParams::with_keys` for
   a constant where crc-fast takes a struct literal. See 2.0.0.
+
+## 2.0.1 - 2027-01-01
+
+Fixes to checksums at the edges of the supported input, and to what the C
+library accepts. The Rust API is unchanged.
+
+### Fixed
+
+- `Digest` counts past 2^64 bytes. `Digest::update` wraps the count
+  `get_amount` reports instead of panicking in a build with overflow checks,
+  and a digest whose count has wrapped combines correctly as the second
+  operand of `Digest::combine`.
+- A custom reflected CRC-64 whose polynomial has no `x^0` term gives the
+  same result on every CPU. It takes the table path; the accelerated tiers
+  represent only polynomials that have that term. No built-in algorithm is
+  affected.
+- Bits of an initial value at or above the CRC's width are ignored, in
+  `CrcParams::new`, `try_new` and `with_keys` for forward CRCs and in
+  `Digest::new_with_init_state` and `try_new_with_init_state`.
+  `CrcParams::init` keeps the value given.
+- Bits of an `xorout` at or above the CRC's width are ignored, in
+  `CrcParams::new`, `try_new` and `with_keys` and in the C library's
+  parameters, and `CrcParams::xorout` holds the value without them. A
+  checksum read from a digest is then the same before and after
+  `Digest::combine`.
+- CRC-32/ISCSI on 32-bit x86 is correct for buffers long enough that the
+  kernel joins partial CRCs across 512 MiB or more.
+- Big-endian aarch64 takes the table path. The aarch64 kernels read their
+  input in little-endian order.
+- The 32-bit ARM PMULL kernels for CRC-32/ISO-HDLC and CRC-32/ISCSI finish
+  the end of a buffer with aligned word and halfword loads.
+- `Write::write_vectored` for `Digest` stops before the first buffer that
+  would take its total past `usize::MAX`, and returns the count of the bytes
+  it hashed.
+
+### C library
+
+- Every function that takes a pointer and a length checks it against `PTRDIFF_MAX` before
+  reading. A longer one sets the new error `LengthTooLarge` (12) and returns
+  the function's failure value; `crc_turbo_digest_update` leaves the digest
+  as it was.
 
 ## 2.0.0 - 2026-12-24
 

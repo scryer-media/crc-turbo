@@ -8,7 +8,11 @@
 //! bytes against 17 for CRC-64/XZ. The test pins the construction that rules it out, and checks
 //! addresses, not time.
 
-#![cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+#![cfg(any(
+    crc_turbo_arch = "x86",
+    crc_turbo_arch = "x86_64",
+    crc_turbo_arch = "aarch64"
+))]
 
 use crate::test::consts::TEST_ALL_CONFIGS;
 use crate::test::PARAMS_SEEN;

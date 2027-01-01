@@ -54,6 +54,8 @@ pub enum CrcTurboError {
     /// The library already holds the most distinct key sets it keeps for C callers (1024); the
     /// parameters are returned without keys
     KeyStorageFull = 11,
+    /// A length is larger than any one object can be (PTRDIFF_MAX bytes); nothing was read
+    LengthTooLarge = 12,
 }
 
 impl CrcTurboError {
@@ -84,6 +86,7 @@ impl CrcTurboError {
             CrcTurboError::KeyStorageFull => {
                 c"Too many distinct custom parameter sets: no more keys can be stored"
             }
+            CrcTurboError::LengthTooLarge => c"Length is larger than PTRDIFF_MAX bytes",
         }
     }
 }
@@ -422,7 +425,7 @@ fn try_params_from_ffi(value: &CrcTurboParams) -> Result<CrcParams, CrcTurboErro
         init_algorithm,
         refin: value.refin,
         refout: value.refout,
-        xorout: value.xorout,
+        xorout: value.xorout & crate::combine::mask(value.width),
         check: value.check,
         keys: storage,
     })
@@ -604,6 +607,8 @@ pub extern "C" fn crc_turbo_digest_new_with_params(
 }
 
 /// Updates the Digest with data
+/// len may be at most half the address space (PTRDIFF_MAX): a larger one sets LengthTooLarge and
+/// leaves the Digest as it was
 #[no_mangle]
 pub extern "C" fn crc_turbo_digest_update(
     handle: *mut CrcTurboDigestHandle,
@@ -623,8 +628,13 @@ pub extern "C" fn crc_turbo_digest_update(
     unsafe {
         let digest = &mut *(*handle).0;
 
-        #[allow(clippy::unnecessary_cast)]
-        let bytes = slice::from_raw_parts(data as *const u8, len);
+        let bytes = match bytes_from_ffi(data.cast(), len) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                set_last_error(error);
+                return;
+            }
+        };
         digest.update(bytes);
     }
 }
@@ -747,6 +757,7 @@ pub extern "C" fn crc_turbo_digest_get_state(handle: *mut CrcTurboDigestHandle) 
 
 /// Helper method to calculate a CRC checksum directly for a string using algorithm
 /// Returns 0 on error (e.g. null data pointer)
+/// len may be at most half the address space (PTRDIFF_MAX): a larger one sets LengthTooLarge
 #[no_mangle]
 pub extern "C" fn crc_turbo_checksum(
     algorithm: CrcTurboAlgorithm,
@@ -766,14 +777,20 @@ pub extern "C" fn crc_turbo_checksum(
     };
     clear_last_error();
     unsafe {
-        #[allow(clippy::unnecessary_cast)]
-        let bytes = slice::from_raw_parts(data as *const u8, len);
+        let bytes = match bytes_from_ffi(data.cast(), len) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                set_last_error(error);
+                return 0;
+            }
+        };
         crate::checksum(algorithm, bytes)
     }
 }
 
 /// Helper method to calculate a CRC checksum directly for data using custom parameters
 /// Returns 0 if parameters are invalid or data is null
+/// len may be at most half the address space (PTRDIFF_MAX): a larger one sets LengthTooLarge
 /// Call crc_turbo_get_last_error() to get the specific error code
 /// params must be as crc_turbo_get_custom_params() returned them: their keys are not checked
 /// against width and poly on each call (see CrcTurboParams)
@@ -791,8 +808,13 @@ pub extern "C" fn crc_turbo_checksum_with_params(
         Ok(crc_params) => {
             clear_last_error();
             unsafe {
-                #[allow(clippy::unnecessary_cast)]
-                let bytes = slice::from_raw_parts(data as *const u8, len);
+                let bytes = match bytes_from_ffi(data.cast(), len) {
+                    Ok(bytes) => bytes,
+                    Err(error) => {
+                        set_last_error(error);
+                        return 0;
+                    }
+                };
                 crate::checksum_with_params(crc_params, bytes)
             }
         }
@@ -805,6 +827,7 @@ pub extern "C" fn crc_turbo_checksum_with_params(
 
 /// Helper method to just calculate a CRC checksum directly for a file using algorithm
 /// Returns 0 if path is null or file I/O fails
+/// path_len may be at most half the address space (PTRDIFF_MAX): a larger one sets LengthTooLarge
 /// Call crc_turbo_get_last_error() to get the specific error code
 #[no_mangle]
 pub extern "C" fn crc_turbo_checksum_file(
@@ -824,22 +847,28 @@ pub extern "C" fn crc_turbo_checksum_file(
             return 0;
         }
     };
-    unsafe {
-        match crate::checksum_file(algorithm, &convert_to_string(path_ptr, path_len), None) {
-            Ok(result) => {
-                clear_last_error();
-                result
-            }
-            Err(_) => {
-                set_last_error(CrcTurboError::IoError);
-                0
-            }
+    let path = match unsafe { convert_to_string(path_ptr, path_len) } {
+        Ok(path) => path,
+        Err(error) => {
+            set_last_error(error);
+            return 0;
+        }
+    };
+    match crate::checksum_file(algorithm, &path, None) {
+        Ok(result) => {
+            clear_last_error();
+            result
+        }
+        Err(_) => {
+            set_last_error(CrcTurboError::IoError);
+            0
         }
     }
 }
 
 /// Helper method to calculate a CRC checksum directly for a file using custom parameters
 /// Returns 0 if parameters are invalid, path is null, or file I/O fails
+/// path_len may be at most half the address space (PTRDIFF_MAX): a larger one sets LengthTooLarge
 /// Call crc_turbo_get_last_error() to get the specific error code
 #[no_mangle]
 pub extern "C" fn crc_turbo_checksum_file_with_params(
@@ -853,12 +882,15 @@ pub extern "C" fn crc_turbo_checksum_file_with_params(
     }
 
     match try_params_from_ffi(&params) {
-        Ok(crc_params) => unsafe {
-            match crate::checksum_file_with_params(
-                crc_params,
-                &convert_to_string(path_ptr, path_len),
-                None,
-            ) {
+        Ok(crc_params) => {
+            let path = match unsafe { convert_to_string(path_ptr, path_len) } {
+                Ok(path) => path,
+                Err(error) => {
+                    set_last_error(error);
+                    return 0;
+                }
+            };
+            match crate::checksum_file_with_params(crc_params, &path, None) {
                 Ok(result) => {
                     clear_last_error();
                     result
@@ -868,7 +900,7 @@ pub extern "C" fn crc_turbo_checksum_file_with_params(
                     0
                 }
             }
-        },
+        }
         Err(error) => {
             set_last_error(error);
             0
@@ -1037,6 +1069,7 @@ pub extern "C" fn crc_turbo_get_version() -> *const c_char {
 /// https://reveng.sourceforge.io/crc-catalogue/all.htm#crc.cat.crc-32-iscsi
 ///
 /// Returns 0 on error (e.g. null data pointer)
+/// len may be at most half the address space (PTRDIFF_MAX): a larger one sets LengthTooLarge
 #[no_mangle]
 pub extern "C" fn crc_turbo_crc32_iscsi(data: *const c_char, len: usize) -> u32 {
     if data.is_null() {
@@ -1045,8 +1078,13 @@ pub extern "C" fn crc_turbo_crc32_iscsi(data: *const c_char, len: usize) -> u32 
     }
     clear_last_error();
     unsafe {
-        #[allow(clippy::unnecessary_cast)]
-        let bytes = slice::from_raw_parts(data as *const u8, len);
+        let bytes = match bytes_from_ffi(data.cast(), len) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                set_last_error(error);
+                return 0;
+            }
+        };
         crate::crc32_iscsi(bytes)
     }
 }
@@ -1057,6 +1095,7 @@ pub extern "C" fn crc_turbo_crc32_iscsi(data: *const c_char, len: usize) -> u32 
 /// https://reveng.sourceforge.io/crc-catalogue/all.htm#crc.cat.crc-32-iso-hdlc
 ///
 /// Returns 0 on error (e.g. null data pointer)
+/// len may be at most half the address space (PTRDIFF_MAX): a larger one sets LengthTooLarge
 #[no_mangle]
 pub extern "C" fn crc_turbo_crc32_iso_hdlc(data: *const c_char, len: usize) -> u32 {
     if data.is_null() {
@@ -1065,8 +1104,13 @@ pub extern "C" fn crc_turbo_crc32_iso_hdlc(data: *const c_char, len: usize) -> u
     }
     clear_last_error();
     unsafe {
-        #[allow(clippy::unnecessary_cast)]
-        let bytes = slice::from_raw_parts(data as *const u8, len);
+        let bytes = match bytes_from_ffi(data.cast(), len) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                set_last_error(error);
+                return 0;
+            }
+        };
         crate::crc32_iso_hdlc(bytes)
     }
 }
@@ -1076,6 +1120,7 @@ pub extern "C" fn crc_turbo_crc32_iso_hdlc(data: *const c_char, len: usize) -> u
 /// https://reveng.sourceforge.io/crc-catalogue/all.htm#crc.cat.crc-64-nvme
 ///
 /// Returns 0 on error (e.g. null data pointer)
+/// len may be at most half the address space (PTRDIFF_MAX): a larger one sets LengthTooLarge
 #[no_mangle]
 pub extern "C" fn crc_turbo_crc64_nvme(data: *const c_char, len: usize) -> u64 {
     if data.is_null() {
@@ -1084,22 +1129,42 @@ pub extern "C" fn crc_turbo_crc64_nvme(data: *const c_char, len: usize) -> u64 {
     }
     clear_last_error();
     unsafe {
-        #[allow(clippy::unnecessary_cast)]
-        let bytes = slice::from_raw_parts(data as *const u8, len);
+        let bytes = match bytes_from_ffi(data.cast(), len) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                set_last_error(error);
+                return 0;
+            }
+        };
         crate::crc64_nvme(bytes)
     }
 }
 
-unsafe fn convert_to_string(data: *const u8, len: usize) -> String {
-    if data.is_null() {
-        return String::new();
+/// The `len` bytes at `data`, or `LengthTooLarge` for more than `isize::MAX`, which no slice may
+/// span, before anything is read.
+///
+/// # Safety
+/// `data` is not null, and holds `len` readable bytes if `len` is at most `isize::MAX`, unchanged
+/// while the slice is in use.
+unsafe fn bytes_from_ffi<'a>(data: *const u8, len: usize) -> Result<&'a [u8], CrcTurboError> {
+    if len > isize::MAX as usize {
+        return Err(CrcTurboError::LengthTooLarge);
     }
 
-    // Safely construct string slice from raw parts
-    match std::str::from_utf8(slice::from_raw_parts(data, len)) {
-        Ok(s) => s.to_string(),
-        Err(_) => String::new(), // Return empty string for invalid UTF-8
+    Ok(slice::from_raw_parts(data, len))
+}
+
+/// The path at `data`: empty for a null pointer and for invalid UTF-8, which then fails to open.
+///
+/// # Safety
+/// As [`bytes_from_ffi`], but `data` may be null.
+unsafe fn convert_to_string(data: *const u8, len: usize) -> Result<String, CrcTurboError> {
+    if data.is_null() {
+        return Ok(String::new());
     }
+
+    let bytes = bytes_from_ffi(data, len)?;
+    Ok(std::str::from_utf8(bytes).unwrap_or_default().to_string())
 }
 
 #[cfg(test)]
@@ -1119,6 +1184,44 @@ mod tests {
             key_count: 23,
             keys: keys.as_ptr(),
         }
+    }
+
+    /// Every function that takes a pointer and a length refuses one no object can have, before it reads: the
+    /// pointer here is dangling.
+    #[test]
+    fn a_length_past_isize_max_is_refused_unread() {
+        fn refused(call: impl FnOnce() -> u64) {
+            clear_last_error();
+            assert_eq!(call(), 0);
+            assert_eq!(crc_turbo_get_last_error(), CrcTurboError::LengthTooLarge);
+        }
+
+        let path = std::ptr::NonNull::<u8>::dangling().as_ptr().cast_const();
+        let data = path.cast::<c_char>();
+        let iso_hdlc = CrcTurboAlgorithm::Crc32IsoHdlc;
+        let custom =
+            || crc_turbo_get_custom_params(std::ptr::null(), 32, 0x04c1_1db7, 0, true, 0, 0);
+        for len in [isize::MAX as usize + 1, usize::MAX] {
+            refused(|| crc_turbo_checksum(iso_hdlc, data, len));
+            refused(|| crc_turbo_checksum_with_params(custom(), data, len));
+            refused(|| crc_turbo_checksum_file(iso_hdlc, path, len));
+            refused(|| crc_turbo_checksum_file_with_params(custom(), path, len));
+            refused(|| crc_turbo_crc32_iscsi(data, len).into());
+            refused(|| crc_turbo_crc32_iso_hdlc(data, len).into());
+            refused(|| crc_turbo_crc64_nvme(data, len));
+
+            let digest = crc_turbo_digest_new(iso_hdlc);
+            crc_turbo_digest_update(digest, c"123456789".as_ptr(), 9);
+            crc_turbo_digest_update(digest, data, len);
+            assert_eq!(crc_turbo_get_last_error(), CrcTurboError::LengthTooLarge);
+            assert_eq!(crc_turbo_digest_get_amount(digest), 9);
+            assert_eq!(crc_turbo_digest_finalize(digest), 0xcbf4_3926);
+            crc_turbo_digest_free(digest);
+        }
+
+        // No bytes at all is no error, as before.
+        assert_eq!(crc_turbo_checksum(iso_hdlc, data, 0), 0);
+        assert_eq!(crc_turbo_get_last_error(), CrcTurboError::Success);
     }
 
     #[test]

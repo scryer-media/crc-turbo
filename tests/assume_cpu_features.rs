@@ -54,7 +54,7 @@ fn assumed_features_reach_the_kernels() {
         );
     }
 
-    #[cfg(all(feature = "alloc", target_arch = "aarch64"))]
+    #[cfg(all(feature = "alloc", target_arch = "aarch64", target_endian = "little"))]
     if std::env::var_os("CRC_TURBO_TIER").is_none() {
         let tier = match (
             features.contains(CpuFeatures::AES),
