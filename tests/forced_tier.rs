@@ -7,6 +7,8 @@
 
 mod common;
 
+use std::io::Write;
+
 const TIERS: &[&str] = &[
     "aarch64-neon-pmull-sha3",
     "aarch64-neon-pmull",
@@ -135,10 +137,23 @@ fn every_forced_tier_agrees_with_the_software_tier_on_a_long_buffer() {
     let data: Vec<u8> = (0..65_537u32)
         .map(|i| (i.wrapping_mul(0x9E37_79B9) >> 24) as u8)
         .collect();
-    let dir = std::env::temp_dir().join(format!("crc-turbo-forced-tier-{}", std::process::id()));
+    // In the build's own directory, and the file always one this test created.
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("crc-turbo-forced-tier-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create the scratch directory");
     let path = dir.join("input");
-    std::fs::write(&path, &data).expect("write the input");
+    match std::fs::remove_file(&path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            panic!("remove a stale input: {error}")
+        }
+        _ => {}
+    }
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .and_then(|mut file| file.write_all(&data))
+        .expect("write the input");
     let path = path.to_str().expect("a UTF-8 scratch path");
 
     for algorithm in [
@@ -209,5 +224,82 @@ fn every_forced_tier_computes_the_check_values() {
             );
             assert_eq!(output.trim(), check, "{algorithm} forced to {tier}");
         }
+    }
+}
+
+/// Custom CRCs whose polynomial has no `x^0` term, and a reflected CRC-64 that has it, against the
+/// definition a bit at a time, on this process's tier.
+#[test]
+fn even_polynomials_match_the_definition() {
+    use crc_turbo::{checksum_with_params, CrcParams};
+
+    let data: Vec<u8> = (0..1000u32)
+        .map(|i| (i.wrapping_mul(0x9E37_79B9) >> 24) as u8)
+        .collect();
+    for poly in [0u64, 2, 0x42F0_E1EB_A9EA_3692, 0x42F0_E1EB_A9EA_3693] {
+        let params = CrcParams::new("custom", 64, poly, u64::MAX, true, 0, 0);
+        for len in [0, 1, 15, 16, 17, 127, 128, 129, 255, 256, 257, 1000] {
+            let expected = data[..len].iter().fold(u64::MAX, |crc, &byte| {
+                (0..8).fold(crc ^ u64::from(byte), |crc, _| {
+                    (crc >> 1) ^ (poly.reverse_bits() & 0u64.wrapping_sub(crc & 1))
+                })
+            });
+            assert_eq!(
+                checksum_with_params(params, &data[..len]),
+                expected,
+                "poly {poly:#x} length {len}"
+            );
+        }
+    }
+
+    // The other widths and the forward CRC-64 hold every term of their polynomial.
+    for (width, poly) in [
+        (16u8, 2u64),
+        (16, 0x8004),
+        (32, 2),
+        (32, 0x04C1_1DB6),
+        (64, 2),
+        (64, 0x42F0_E1EB_A9EA_3692),
+    ] {
+        let mask = u64::MAX >> (64 - width);
+        for reflected in [true, false] {
+            if width == 64 && reflected {
+                continue;
+            }
+            let params = CrcParams::new("custom", width, poly, 0, reflected, 0, 0);
+            for len in [0, 1, 15, 16, 17, 127, 128, 129, 255, 256, 257, 1000] {
+                let expected = data[..len].iter().fold(0u64, |crc, &byte| {
+                    if reflected {
+                        let poly = poly.reverse_bits() >> (64 - width);
+                        (0..8).fold(crc ^ u64::from(byte), |crc, _| {
+                            (crc >> 1) ^ (poly & 0u64.wrapping_sub(crc & 1))
+                        })
+                    } else {
+                        (0..8).fold(crc ^ (u64::from(byte) << (width - 8)), |crc, _| {
+                            let top = (crc >> (width - 1)) & 1;
+                            ((crc << 1) ^ (poly & 0u64.wrapping_sub(top))) & mask
+                        })
+                    }
+                });
+                assert_eq!(
+                    checksum_with_params(params, &data[..len]),
+                    expected,
+                    "width {width} poly {poly:#x} reflected {reflected} length {len}"
+                );
+            }
+        }
+    }
+}
+
+/// The same on every tier, each pinned for a child process that runs that one test.
+#[test]
+#[cfg_attr(miri, ignore)] // Miri's isolation forbids spawning processes
+fn every_forced_tier_matches_the_definition_for_even_polynomials() {
+    let this = std::env::current_exe().expect("this test binary's path");
+    let this = this.to_str().expect("a UTF-8 path");
+    let test = "even_polynomials_match_the_definition";
+    for tier in TIERS {
+        let output = run(this, Some(tier), &["--exact", test]);
+        assert!(output.contains("1 passed"), "{tier}: {output}");
     }
 }

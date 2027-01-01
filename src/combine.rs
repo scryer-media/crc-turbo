@@ -54,7 +54,7 @@ use crate::{CrcError, CrcParams};
 
 /// The low `width` bits.
 #[inline(always)]
-const fn mask(width: u8) -> u64 {
+pub(crate) const fn mask(width: u8) -> u64 {
     if width >= 64 {
         u64::MAX
     } else {
@@ -455,6 +455,46 @@ of the combined sequence is returned. */
 #[inline]
 pub fn checksums(crc1: u64, crc2: u64, len2: u64, params: &CrcParams) -> u64 {
     CrcCombine::from_params(params, len2).combine(crc1, crc2)
+}
+
+/// The shift of a digest with no more bytes than its 64-bit count holds: `x^0`, which multiplies
+/// nothing.
+pub(crate) const NO_WRAP: u64 = 1;
+
+/// `x^(8 * 2^64) mod P(x)`: the shift of as many bytes as a 64-bit count loses when it wraps.
+fn count_wrap(field: &Field) -> u64 {
+    let half = field.pow_bytes(1 << 1, 1 << 63);
+    field.mul(half, half)
+}
+
+/// The shift a digest's wrapped byte count no longer holds, after `wrapped1` and `wrapped2` of
+/// it, and one more wrap when `wraps`.
+#[cold]
+#[inline(never)]
+pub(crate) fn wrapped_shift(wrapped1: u64, wrapped2: u64, wraps: bool, params: &CrcParams) -> u64 {
+    let field = Field::new(params.poly, params.width);
+    let shift = field.mul(wrapped1, wrapped2);
+    if wraps {
+        field.mul(shift, count_wrap(&field))
+    } else {
+        shift
+    }
+}
+
+/// [`checksums`] where the second sequence is longer than `len2` by the bytes whose shift is
+/// `wrapped2`.
+#[cold]
+#[inline(never)]
+pub(crate) fn checksums_past_wrap(
+    crc1: u64,
+    crc2: u64,
+    len2: u64,
+    wrapped2: u64,
+    params: &CrcParams,
+) -> u64 {
+    let mut operator = CrcCombine::from_params(params, len2);
+    operator.power = operator.field.mul(operator.power, wrapped2);
+    operator.combine(crc1, crc2)
 }
 
 #[cfg(test)]

@@ -267,7 +267,7 @@ static ASSUMED_CPU_FEATURES: core::sync::atomic::AtomicU32 = core::sync::atomic:
 /// outside them it finds none. There this call, not a
 /// `-C target-feature` for the whole program, is what selects a faster tier. It adds to what is detected and never removes from it, with or without `std`.
 /// Features of another architecture are ignored, and the call does nothing on an architecture
-/// other than aarch64, arm, x86 and x86_64, on a Cortex-M, on big-endian 32-bit arm, and on a
+/// other than aarch64, arm, x86 and x86_64, on a Cortex-M, on big-endian 32-bit arm and aarch64, and on a
 /// soft-float x86, x86_64 or aarch64 target such as `x86_64-unknown-none`, whose code may not use
 /// the vector registers.
 ///

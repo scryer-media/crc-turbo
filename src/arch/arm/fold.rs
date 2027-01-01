@@ -48,6 +48,8 @@ struct FoldArgs {
 #[inline]
 pub(super) unsafe fn update(state: u64, bytes: &[u8], params: &CrcParams) -> u64 {
     debug_assert!(bytes.len() >= 16);
+    // A forward state is shifted to the top of its lane, which leaves no room for other bits.
+    let state = state & crate::combine::mask(params.width);
     let k = params.keys.fold_keys();
     let reflected = params.refin;
     // A reflected lane's low half takes the key `algorithm.rs` names high, a forward lane's the

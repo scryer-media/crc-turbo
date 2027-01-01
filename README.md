@@ -162,11 +162,11 @@ is chosen once, when the first CRC is computed. What differs is how the CPU's fe
 |:-------|:-----------------------------------|
 | `x86_64`, and `x86` with SSE2 | the CPU, read at run time with CPUID, plus the features the build enables |
 | `x86` without SSE2, on an operating system (`i586`) | the features the build enables, or `assume_cpu_features` |
-| `aarch64` Linux and Android | the CPU, read at run time from `/proc/self/auxv`, plus the features the build enables |
-| `aarch64` elsewhere | the features the build enables (the macOS target enables AES, CRC and SHA3 by default), or `assume_cpu_features` |
+| `aarch64` Linux and Android, little-endian | the CPU, read at run time from `/proc/self/auxv`, plus the features the build enables |
+| `aarch64` elsewhere, little-endian | the features the build enables (the macOS target enables AES, CRC and SHA3 by default), or `assume_cpu_features` |
 | 32-bit ARM Linux and Android, little-endian | the CPU, read at run time from `/proc/self/auxv` |
 | 32-bit ARMv7-A, ARMv7-R and ARMv8-R elsewhere, little-endian | `assume_cpu_features` |
-| Cortex-M, big-endian 32-bit ARM, RISC-V, WebAssembly | the table-driven software path, as with `std` |
+| Cortex-M, big-endian 32-bit ARM and `aarch64`, RISC-V, WebAssembly | the table-driven software path, as with `std` |
 | Soft-float `x86_64`, `x86` and `aarch64`: `x86_64-unknown-none`, the `x86_64` and `i686` UEFI targets, `aarch64-unknown-none-softfloat` | the table-driven software path |
 
 Code for a soft-float target may not use the vector registers, which the SIMD kernels need, so the
@@ -241,8 +241,8 @@ CRC-32/ISO-HDLC the AVX encoding.
 `assume_cpu_features` adds to the features the crate finds by itself, with or without `std`, and
 never removes one. Features of another architecture are ignored. The call does nothing on
 architectures other than aarch64, 32-bit ARM, x86 and x86_64, on Cortex-M, on big-endian 32-bit ARM
-and on the soft-float targets in the table above. Naming a feature the CPU lacks, or computing a CRC
-where the vector registers may not be used, is undefined behaviour.
+and aarch64, and on the soft-float targets in the table above. Naming a feature the CPU lacks, or
+computing a CRC where the vector registers may not be used, is undefined behaviour.
 
 #### What needs `std`
 
